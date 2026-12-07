@@ -1,6 +1,6 @@
 import { Suspense } from "react"
 import Link from "next/link"
-import { Show } from "@clerk/nextjs"
+import { Show, UserButton } from "@clerk/nextjs"
 import { Layers2 } from "lucide-react"
 import { navigationPages } from "@/src/config/nav"
 import { SiteBrandLink, StickySiteHeader } from "./site-header-controls"
@@ -27,7 +27,7 @@ export function SiteHeader({ currentPath, year }: { currentPath: string; year: n
           {navbar.map((page) => {
             if (page.navbar === "primary") {
               return (
-                <div key={page.href} className="min-h-11 flex-[0_0_8.5rem]">
+                <div key={page.href} className="flex min-h-11 flex-[0_0_8.5rem] items-center justify-end">
                   <Suspense fallback={null}>
                     <Show when="signed-out">
                       <RippleAction
@@ -37,6 +37,16 @@ export function SiteHeader({ currentPath, year }: { currentPath: string; year: n
                       >
                         {page.label}
                       </RippleAction>
+                    </Show>
+                    <Show when="signed-in">
+                      <UserButton
+                        appearance={{
+                          elements: {
+                            userButtonTrigger: "size-11 justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine",
+                            userButtonAvatarBox: "size-9",
+                          },
+                        }}
+                      />
                     </Show>
                   </Suspense>
                 </div>
