@@ -1,12 +1,6 @@
-import { SignIn } from "@clerk/nextjs";
-import { Suspense } from "react";
+import { redirect } from "next/navigation"
+import { legacyAuthUrl, type AuthQuery } from "@/src/config/auth-routes"
 
-export default function SignInPage() {
-  return (
-    <div style={{ display: "flex", minHeight: "100vh", alignItems: "center", justifyContent: "center" }}>
-      <Suspense>
-        <SignIn />
-      </Suspense>
-    </div>
-  );
+export default async function Page({ searchParams }: { searchParams: Promise<AuthQuery> }) {
+  redirect(legacyAuthUrl("signin", await searchParams))
 }

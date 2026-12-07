@@ -1,8 +1,9 @@
 import { Suspense } from "react"
 import Link from "next/link"
-import { Show, UserButton } from "@clerk/nextjs"
+import { Show } from "@clerk/nextjs"
 import { Layers2 } from "lucide-react"
 import { navigationPages } from "@/src/config/nav"
+import { workspacePath } from "@/src/config/auth-routes"
 import { SiteBrandLink, StickySiteHeader } from "./site-header-controls"
 import { StaggeredMenu } from "./StaggeredMenu"
 import { currentPage, landingMono, landingWrap, navButton, navTarget, secondaryFeedback } from "./landing-ui"
@@ -10,6 +11,7 @@ import { RippleAction } from "./ripple-action"
 
 const navbar = navigationPages.filter(({ ready, navbar }) => ready && navbar)
 const footer = navigationPages.filter(({ ready, footer }) => ready && footer)
+const primaryAction = navTarget + " " + navButton + " w-full whitespace-nowrap text-on-pine before:bg-pine before:transition-colors before:duration-[150ms] hover:before:bg-[color-mix(in_srgb,var(--pine)_92%,var(--paper))] active:before:bg-[color-mix(in_srgb,var(--pine)_85%,var(--paper))] motion-reduce:before:transition-none"
 
 export function SiteHeader({ currentPath, year }: { currentPath: string; year: number }) {
   const brand = navbar.find(({ navbar }) => navbar === "brand")
@@ -32,21 +34,14 @@ export function SiteHeader({ currentPath, year }: { currentPath: string; year: n
                     <Show when="signed-out">
                       <RippleAction
                         navbar
-                        className={navTarget + " " + navButton + " w-full whitespace-nowrap text-on-pine before:bg-pine before:transition-colors before:duration-[150ms] hover:before:bg-[color-mix(in_srgb,var(--pine)_92%,var(--paper))] active:before:bg-[color-mix(in_srgb,var(--pine)_85%,var(--paper))] motion-reduce:before:transition-none"}
+                        className={primaryAction}
                         href={page.href}
                       >
                         {page.label}
                       </RippleAction>
                     </Show>
                     <Show when="signed-in">
-                      <UserButton
-                        appearance={{
-                          elements: {
-                            userButtonTrigger: "size-11 justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine",
-                            userButtonAvatarBox: "size-9",
-                          },
-                        }}
-                      />
+                      <RippleAction navbar className={primaryAction} href={workspacePath}>Workspace</RippleAction>
                     </Show>
                   </Suspense>
                 </div>
