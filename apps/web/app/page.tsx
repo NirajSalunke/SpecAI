@@ -5,6 +5,7 @@ import { Show } from "@clerk/nextjs"
 import { ArrowDown } from "lucide-react"
 import { buttonVariants } from "@workspace/ui/components/button"
 import { cn } from "@workspace/ui/lib/utils"
+import { workspacePath } from "@/src/config/auth-routes"
 import { SiteFooter, SiteHeader } from "./_components/site-navigation"
 import {
   HeroDesk,
@@ -20,6 +21,7 @@ import {
 import "./landing.css"
 
 const closingLink = secondaryFeedback + " inline-flex min-h-11 items-center underline underline-offset-[.22em]"
+const closingButton = cn(buttonVariants(), pineButton, "bg-landing-action! text-landing-action-ink! hover:bg-[color-mix(in_srgb,var(--landing-closing-action)_92%,var(--landing-closing-foreground))]! active:bg-[color-mix(in_srgb,var(--landing-closing-action)_85%,var(--landing-closing-foreground))]!")
 
 export const metadata: Metadata = {
   description:
@@ -76,14 +78,14 @@ export default function Page() {
               <Suspense fallback={null}>
                 <Show when="signed-out">
                   <RippleAction
-                    href="/sign-up"
-                    className={cn(buttonVariants(), pineButton, "bg-landing-action! text-landing-action-ink! hover:bg-[color-mix(in_srgb,var(--landing-closing-action)_92%,var(--landing-closing-foreground))]! active:bg-[color-mix(in_srgb,var(--landing-closing-action)_85%,var(--landing-closing-foreground))]!")}
+                    href="/auth?mode=signup"
+                    className={closingButton}
                   >
                     Sign up
                   </RippleAction>
                 </Show>
                 <Show when="signed-in">
-                  <a href="#request" className={closingLink}>Explore the walkthrough</a>
+                  <RippleAction href={workspacePath} className={closingButton}>Open workspace</RippleAction>
                 </Show>
               </Suspense>
               <Link href="/docs" prefetch={false} className={closingLink}>Read the docs</Link>

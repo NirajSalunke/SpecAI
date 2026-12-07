@@ -14,5 +14,5 @@ export const navigationPages: readonly NavigationPage[] = [
   { label: "Docs", href: "/docs", ready: true, navbar: "link", menu: true, footer: true, arrow: true },
   { label: "Changelog", href: "/changelog", ready: true, menu: true, footer: true },
   { label: "Blog", href: "/blog", ready: false, menu: true },
-  { label: "Get started", href: "/sign-up", ready: true, navbar: "primary" },
+  { label: "Get started", href: "/auth?mode=signup", ready: true, navbar: "primary" },
 ]
