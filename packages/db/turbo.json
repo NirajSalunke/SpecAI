@@ -1,0 +1,7 @@
+{
+  "extends": ["//"],
+  "tasks": {
+    "build": { "outputs": ["dist/**"] },
+    "db:migrate": { "cache": false, "env": ["DIRECT_DATABASE_URL"], "dependsOn": ["build"] }
+  }
+}

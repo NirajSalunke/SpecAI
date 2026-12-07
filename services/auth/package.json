@@ -1,0 +1,26 @@
+{
+  "name": "@specai/auth",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/index.js",
+    "lint": "eslint src",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@workspace/db": "workspace:*",
+    "express": "^5.1.0",
+    "svix": "^1.84.1"
+  },
+  "devDependencies": {
+    "@workspace/eslint-config": "workspace:*",
+    "@workspace/typescript-config": "workspace:*",
+    "@types/express": "^5.0.3",
+    "@types/node": "^22",
+    "eslint": "^10",
+    "typescript": "^5"
+  }
+}

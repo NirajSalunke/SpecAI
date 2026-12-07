@@ -1,6 +1,7 @@
 packages:
   - "apps/*"
   - "packages/*"
+  - "services/auth"
 
 allowBuilds:
   esbuild: true

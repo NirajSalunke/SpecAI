@@ -1,0 +1,10 @@
+import postgres from "postgres";
+import { drizzle } from "drizzle-orm/postgres-js";
+
+export * from "./schema.js";
+export * from "./users.repo.js";
+
+export function connectDatabase(url: string) {
+  const client = postgres(url, { prepare: false, max: 4, connect_timeout: 5 });
+  return { db: drizzle(client), close: () => client.end({ timeout: 5 }) };
+}

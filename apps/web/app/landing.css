@@ -1,0 +1,134 @@
+/* Share the marketing palette with the document canvas on landing routes. */
+html:has([data-landing]) {
+  --landing-content-width: 75rem;
+  --landing-gutter: 1.25rem;
+  --landing-evidence-radius: 0.5rem;
+  --landing-panel-radius: 1rem;
+  --landing-type-display: clamp(3.5rem, 6.9vw, 6.75rem);
+  --landing-type-section: clamp(2.5rem, 4.6vw, 4.5rem);
+  --landing-type-panel: clamp(1.5rem, 2.2vw, 2rem);
+  --landing-type-body: clamp(1rem, 1.4vw, 1.25rem);
+  --landing-type-mono: 0.75rem;
+  --landing-closing-background: #125950;
+  --landing-closing-foreground: #faf7f0;
+  --landing-closing-action: #bae9d8;
+  --landing-closing-action-ink: #123c35;
+  --landing-focus: var(--pine);
+  --paper: var(--landing-closing-foreground);
+  --sheet: #fffdf7;
+  --ink: #162e31;
+  --landing-muted-ink: #465b59;
+  --pine: var(--landing-closing-background);
+  --on-pine: white;
+  --mint: var(--landing-closing-action);
+  --mint-ink: var(--landing-closing-action-ink);
+  --rose: #fae1dc;
+  --red: #893d36;
+  --apricot: #ffe0bd;
+  --amber: #68421b;
+  --wash: #eaeae0;
+  --line: #bbc6bc;
+  --trace: #147160;
+  --source-line: #a5443e;
+}
+html.dark:has([data-landing]) {
+  --paper: #102326;
+  --sheet: #193033;
+  --ink: #f5f2e8;
+  --landing-muted-ink: #bfd0c9;
+  --pine: #b5ead5;
+  --on-pine: #102826;
+  --mint: #17473e;
+  --mint-ink: #c4efdd;
+  --rose: #422c2e;
+  --red: #ffbcb1;
+  --apricot: #483629;
+  --amber: #ffdbad;
+  --wash: #203638;
+  --line: #48605e;
+  --trace: #84d7b7;
+  --source-line: #f09484;
+}
+/* Match the footer even where text overflow or viewport bounce exposes the canvas. */
+html:has([data-landing]),
+body:has([data-landing]) {
+  background-color: var(--paper);
+}
+html:has([data-landing]) {
+  overscroll-behavior-y: none;
+}
+/* Preserve the 64px header offset and scrollbar gutter during modal scroll lock. */
+html:has([data-landing-header]) {
+  --landing-nav-height: 64px;
+  scroll-padding-top: var(--landing-nav-height);
+  scrollbar-gutter: stable;
+}
+html:has([data-landing-menu][open]) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* The hero uses two decorative paper textures and a rotated ruled sheet. */
+[data-landing-desk] {
+  background:
+    radial-gradient(ellipse at 12% 0%, var(--sheet), transparent 66%),
+    repeating-linear-gradient(104deg, transparent 0 5px, #93635c0b 6px),
+    var(--rose);
+}
+[data-landing-desk]::before {
+  content: "";
+  position: absolute;
+  inset: 8% 12% -8% 18%;
+  transform: rotate(-9deg);
+  z-index: -1;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 23px, var(--line) 24px),
+    var(--paper);
+  border: 1px solid var(--line);
+  opacity: 0.6;
+}
+/* The source strip loops exactly one row plus its gap before restarting. */
+[data-landing-marquee] > div {
+  animation: source-roll 40s linear infinite;
+}
+[data-landing-marquee][data-paused="true"] > div,
+[data-landing-marquee]:hover > div {
+  animation-play-state: paused;
+}
+@keyframes source-roll {
+  to {
+    transform: translateX(calc(-100% - var(--gap)));
+  }
+}
+
+/* Magic UI's theme switch owns the browser snapshot pseudo-elements. */
+html[data-magicui-theme-vt="active"]::view-transition-old(root),
+html[data-magicui-theme-vt="active"]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+html[data-magicui-theme-vt="active"]::view-transition-new(root) {
+  clip-path: var(--magicui-theme-vt-clip-from);
+}
+/* Preserve the existing small-screen display type scale on both routes. */
+@media (max-width: 740px) {
+  html:has([data-landing]) {
+    --landing-type-display: clamp(3.5rem, 12vw, 5.2rem);
+  }
+}
+
+/* With reduced motion, show a single static, wrapping row of source logos. */
+@media (prefers-reduced-motion: reduce) {
+  [data-landing-marquee] > div {
+    animation: none;
+    flex-wrap: wrap;
+    justify-content: start;
+    flex-shrink: 1;
+  }
+  [data-landing-marquee] > div ~ div {
+    display: none;
+  }
+  [data-landing-desk] * {
+    transition: none;
+  }
+}
