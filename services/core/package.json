@@ -1,0 +1,29 @@
+{
+  "name": "@specai/core",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/index.js",
+    "changelog:sync": "node --env-file-if-exists=../../.env --env-file-if-exists=.env dist/changelog/run.js",
+    "dev": "pnpm --filter @workspace/db build && pnpm run build && node --env-file-if-exists=../../.env --env-file-if-exists=.env dist/index.js",
+    "lint": "eslint src",
+    "test": "pnpm run build && node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@upstash/redis": "^1.41.1",
+    "@workspace/db": "workspace:*",
+    "express": "^5.1.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.3",
+    "@types/node": "^22",
+    "@workspace/eslint-config": "workspace:*",
+    "@workspace/typescript-config": "workspace:*",
+    "eslint": "^10",
+    "typescript": "^5"
+  }
+}

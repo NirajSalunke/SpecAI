@@ -1,0 +1,74 @@
+# Changelog setup checklist
+
+Use the dev deployment and database first. Keep dev and prod in separate database targets, and prefix Redis keys with `specai:changelog:v1:dev` or `specai:changelog:v1:prod` plus the repository ID. Use distinct secrets and destinations for each environment.
+
+## Phase 0 and Phase 1
+
+1. Copy the root `.env.example` to root `.env`. Set `CHANGELOG_NAMESPACE=dev` and use `PORT=3200` locally.
+2. Generate **secret** `CORE_INTERNAL_API_KEY` with `node -p "require('node:crypto').randomBytes(32).toString('hex')"`. Save it in root `.env` and in the matching Render core service under **Environment → Add Environment Variable**. Set `CHANGELOG_NAMESPACE=dev` on the dev service and `prod` on the production service when it is ready. Render supplies `PORT`. Use a distinct key for prod. [Render environment setup](https://render.com/docs/configure-environment-variables)
+3. For the eventual Render core service, use the repo root, build with `pnpm install --frozen-lockfile --prod=false && pnpm --filter "@specai/core..." build`, and start with `pnpm --filter @specai/core start`. Use `/health` for the health check. Locally run `pnpm --filter @specai/core dev` from the root or `pnpm dev` from `services/core`.
+4. In the **dev** Supabase project, open **Connect → Direct connection** and put the database owner's TLS URL in `packages/db/.env` as **secret** `DIRECT_DATABASE_URL`. Substitute the database password and percent-encode reserved URL characters. If your machine cannot reach the direct IPv6 endpoint, use the Session pooler URL for the migration. Review the [generated SQL](../packages/db/drizzle/0001_changelog.sql) before any execution. Save the migration credential locally and keep it out of both Render and Vercel. [Supabase connection modes](https://supabase.com/docs/guides/database/connecting-to-postgres)
+5. After the migration passes verification on dev, create the dedicated login using the steps below.
+
+## Dedicated core login in Supabase dev
+
+1. Open `psql` using the dev database owner connection. Confirm the project reference and host against the **dev** Supabase dashboard before changing roles.
+2. Paste the following in `psql`. `\password` prompts for a unique, generated password without putting it in pasted SQL or shell history. Generate it in your password manager or use the 32-byte generator above and store the result in your password manager.
+
+   ```sql
+   CREATE ROLE specai_core_dev LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+   \password specai_core_dev
+   GRANT specai_core_writer TO specai_core_dev;
+   ```
+
+3. In **Supabase dev → Connect → Transaction pooler**, copy the pooler host. Use port `6543` and username `specai_core_dev.<DEV_PROJECT_REF>`.
+
+   ```text
+   postgresql://specai_core_dev.<DEV_PROJECT_REF>:<URL_ENCODED_PASSWORD>@<DEV_POOLER_HOST>:6543/postgres?sslmode=require
+   ```
+
+4. Store that URL as **secret** `DATABASE_URL` in `services/core/.env` and in the **dev Render core service → Environment**. Use the exact pooler hostname from the dashboard. Keep the owner URL in `packages/db/.env` under `DIRECT_DATABASE_URL`. The database scaffold uses `bigint` inside Drizzle and decimal strings at the API boundary. Runtime queries will use the shared connector with prepared statements disabled. [Supabase connection modes and custom role usernames](https://supabase.com/docs/guides/database/connecting-to-postgres)
+
+## Values for later phases
+
+| Phase | Variable | Where and how to get it |
+|---|---|---|
+| 2 | `GITHUB_OWNER`, `GITHUB_REPO`, `GITHUB_BRANCH`, `GITHUB_REPO_ID` | In root `.env` and Render core. Set `NirajSalunke`, `SpecAI`, `main`, and the numeric `id` from the public GitHub repository API. |
+| 2 | **Secret** `GITHUB_TOKEN` | Optional. If anonymous requests hit the quota, go to GitHub **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**. Select only SpecAI with Contents read-only and Metadata read-only. Put it in root `.env` and Render core. |
+| 3 | `UPSTASH_REDIS_REST_URL` and **secret** `UPSTASH_REDIS_REST_TOKEN` | In Upstash **Redis → your database → REST API**, copy the endpoint and write-enabled token into root `.env` and Render core. Use the environment-specific key prefix. |
+| 4 | `CORE_BASE_URL`, `CHANGELOG_SOURCE`, **secret** `CORE_INTERNAL_API_KEY` | In `apps/web/.env.local` and Vercel **Project → Settings → Environment Variables**. Use the matching Render HTTPS base URL and copy that environment's internal key. Use `static` initially, then switch to `core` when cutover is approved. Scope Preview to dev and Production to prod. |
+| 5 | **Secret** `GITHUB_WEBHOOK_SECRET` | Generate a fresh 32-byte key with the command above. Store in root `.env` and Render core. In GitHub **Repository Settings → Webhooks → Add webhook**, enter the Render core URL plus `/webhooks/github`, choose `application/json`, paste the same secret, enable SSL verification and subscribe to push only. Start with the dev endpoint. |
+| 5 | **Secrets** `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY` | In the Upstash **QStash** console, copy the API token and current and next signing keys into root `.env` and Render core. Set `CHANGELOG_WORKER_URL` to the corresponding public core URL plus `/internal/changelog/worker`. |
+| 5 | `CHANGELOG_REVALIDATE_URL`, **secret** `CHANGELOG_REVALIDATE_SECRET` | Generate a fresh key with the command above. Put it in root `.env`, Render core, `apps/web/.env.local` and Vercel for that environment. Set the URL in core to the matching Vercel origin plus `/api/revalidate/changelog`. |
+| 6 | Reconciliation schedule | In QStash **Schedules** create an environment-specific schedule with UTC cron `17 */6 * * *` targeting the signed worker URL. Enable dev first and check account-wide capacity before enabling prod. |
+
+[GitHub repository API](https://docs.github.com/en/rest/repos/repos#get-a-repository) · [GitHub webhook setup](https://docs.github.com/en/webhooks/using-webhooks/creating-webhooks) · [Upstash Redis REST](https://upstash.com/docs/redis/features/restapi) · [QStash security](https://upstash.com/docs/qstash/features/security) · [Vercel environment variables](https://vercel.com/docs/environment-variables)
+
+## Phase 2 manual sync
+
+After confirming the restricted login and target, set `CHANGELOG_NAMESPACE=dev` and `GITHUB_REPO_ID` in the root `.env` and the transaction-pooler URL in `services/core/.env`. Run these from the repository root:
+
+```powershell
+pnpm --filter '@specai/core...' build
+pnpm --filter @specai/core changelog:sync
+```
+
+A successful first run reports `synced`, the revision and the imported row count. Repeat it with the same GitHub head and expect `unchanged` and the same revision. A concurrent invocation returns `busy`. A moved head or upstream failure leaves the last published snapshot and checkpoint intact. The one-shot CLI is limited to the dev namespace. Webhook dispatch, scheduling and the public read path ship in later phases.
+
+## Phase 3 Core reads
+
+Set `CORE_INTERNAL_API_KEY`, `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in the root `.env`. Keep `GITHUB_REPO_ID` and `CHANGELOG_NAMESPACE` there and keep `DATABASE_URL` in `services/core/.env`. Start with `pnpm --filter @specai/core dev`. Call `GET http://localhost:3200/changelog` with the `X-Internal-Key` header. Supported query parameters are `q`, `type`, `scope`, `author`, `from`, `to`, `limit` and `cursor`. Dates use `YYYY-MM-DD` and both bounds are inclusive in UTC. Pass the same filters with a returned cursor.
+
+Redis caches the default and type-only first pages. The version pointer is checked against Postgres at most every 30 seconds per running Core process under normal operation. This keeps manual Phase 2 syncs visible before webhook-driven invalidation exists. Free-text search bypasses result caching. On a matching cached response during an outage, read `freshness` and `asOf` to identify stale data.
+
+When the webhook exists, test locally by forwarding port 3200 through an HTTPS development tunnel, then use its URL plus `/webhooks/github` on a temporary GitHub endpoint with its own secret. In GitHub **Webhook → Recent Deliveries**, redeliver a known push and verify a single logical update.
+
+## Disposable database verification
+
+After SQL approval, set **secret** `CHANGELOG_TEST_DATABASE_URL` to a fresh, empty local Postgres database named `specai_changelog_test_…` on a disposable cluster. Use a local admin capable of creating and assuming test roles. Configure loopback password authentication so the test can open a separate connection with the restricted test login. Run `pnpm --filter @workspace/db test:changelog-migration`. The test rejects remote hosts, commits the migrations to allow an independent login and drops the temporary login on exit. Discard the disposable cluster after verification.
+
+## Dev rollout and recovery
+
+After the disposable checks pass, apply the approved migration with `pnpm --filter @workspace/db db:migrate` after building the DB package and verifying the dev direct connection. Inspect the migration journal and run `\dp public.changelog_entries`, `\dp public.changelog_sync_state` and `\dp public.webhook_deliveries` in dev `psql`. Also inspect `pg_policies` to confirm the RLS policies.
+
+A failed migration transaction rolls back its table changes, grants, policies and journal entry. The migration runner can create its metadata schema and table before the transaction. Inspect the journal and table state before retrying. Keep the static changelog active. If a successfully applied migration ever needs reversing, use a reviewed forward rollback migration and preserve any rows that need to be retained. The cluster-wide writer role can be shared across databases, so leave it in place.

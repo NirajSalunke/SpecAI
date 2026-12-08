@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import { check, index, pgPolicy, pgRole, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
+export * from "./changelog.schema.js";
+
 // The migration provisions this group. Only the auth service login inherits it.
 const writer = pgRole("specai_auth_writer").existing();
 const instant = (name: string) => timestamp(name, { withTimezone: true, precision: 3 });

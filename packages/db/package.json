@@ -7,12 +7,17 @@
     ".": {
       "types": "./src/index.ts",
       "default": "./dist/index.js"
+    },
+    "./contracts/changelog": {
+      "types": "./src/contracts/changelog.ts"
     }
   },
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src drizzle.config.ts",
+    "test:changelog-migration": "pnpm run build && node --test test/changelog-migration.test.mjs",
+    "test:changelog-revision": "pnpm run build && node --test test/changelog-revision.test.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "node --env-file-if-exists=.env dist/migrate.js"
   },
