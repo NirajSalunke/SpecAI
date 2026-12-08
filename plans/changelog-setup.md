@@ -61,6 +61,10 @@ Set `CORE_INTERNAL_API_KEY`, `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TO
 
 Redis caches the default and type-only first pages. The version pointer is checked against Postgres at most every 30 seconds per running Core process under normal operation. This keeps manual Phase 2 syncs visible before webhook-driven invalidation exists. Free-text search bypasses result caching. On a matching cached response during an outage, read `freshness` and `asOf` to identify stale data.
 
+## Phase 4 web preview and rollback
+
+In `apps/web/.env.local`, set `CHANGELOG_SOURCE=core`, `CORE_BASE_URL=http://localhost:3200` and the same `CORE_INTERNAL_API_KEY` as local Core. Restart the web server and open `/changelog`. For Vercel Preview, use the deployed Render HTTPS origin and its matching key. Verify search, filtering, pagination and an unavailable Core before enabling Production. Set `CHANGELOG_SOURCE=static` and restart or redeploy to restore the original static page. The public URL stays `/changelog`.
+
 When the webhook exists, test locally by forwarding port 3200 through an HTTPS development tunnel, then use its URL plus `/webhooks/github` on a temporary GitHub endpoint with its own secret. In GitHub **Webhook → Recent Deliveries**, redeliver a known push and verify a single logical update.
 
 ## Disposable database verification
