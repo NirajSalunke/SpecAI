@@ -8,6 +8,13 @@
       "when": 1796653424156,
       "tag": "0000_clerk_users",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796746135253,
+      "tag": "0001_changelog",
+      "breakpoints": true
     }
   ]
 }

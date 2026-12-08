@@ -1,0 +1,10 @@
+{
+  "extends": ["//"],
+  "tasks": {
+    "build": { "outputs": ["dist/**"] },
+    "dev": {
+      "env": ["PORT", "CHANGELOG_NAMESPACE", "CORE_INTERNAL_API_KEY", "DATABASE_URL",
+        "GITHUB_REPO_ID", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"]
+    }
+  }
+}
