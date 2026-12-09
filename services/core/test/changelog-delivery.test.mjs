@@ -77,8 +77,9 @@ async function fixture(t) {
       async complete(deliveryId, revision) {
         calls.push("complete")
         cacheRevision = revision
-        receipts.set(deliveryId, { ...receipts.get(deliveryId), status:"processed" })
+        if (deliveryId) receipts.set(deliveryId, { ...receipts.get(deliveryId), status:"processed" })
       },
+      async summary() { return { revision: "1", cacheRevision } },
     },
     enqueue: providers.enqueue,
     verifyWorker: providers.verifyWorker,
@@ -94,11 +95,12 @@ async function fixture(t) {
   const server = createApp(internalKey, undefined, delivery).listen(0, "127.0.0.1")
   t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())))
   await once(server, "listening")
-  const post = (path, body, headers = {}) => fetch("http://127.0.0.1:" + server.address().port + path, {
+  const origin = "http://127.0.0.1:" + server.address().port
+  const post = (path, body, headers = {}) => fetch(origin + path, {
     method: "POST", headers: { "Content-Type": "application/json", ...headers }, body,
   })
   return {
-    receipts, calls, revisions, post,
+    receipts, calls, revisions, post, origin,
     queueFails(value) { queueFailure = value },
     webFails(value) { webFailure = value },
     github: (body, signature = githubHeader(body), event = "push") =>
@@ -166,4 +168,24 @@ test("manual sync uses the internal key while the worker requires QStash signing
   assert.equal(started.status, 202)
   const { deliveryId } = await started.json()
   assert.equal(f.receipts.get(deliveryId).event, "manual")
+})
+
+test("signed reconciliation retries publication without a GitHub receipt", async (t) => {
+  const f = await fixture(t)
+  const message = '{"reconcile":true}'
+  assert.equal((await f.post("/internal/changelog/worker", message)).status, 401)
+  f.webFails(true)
+  assert.equal((await f.worker(message)).status, 503)
+  f.webFails(false)
+  assert.equal((await f.worker(message)).status, 204)
+  assert.equal((await f.worker(message)).status, 204)
+  assert.deepEqual(f.revisions, ["1", "1"])
+  assert.equal(f.receipts.size, 0)
+  assert.equal((await f.worker('{"reconcile":false}')).status, 400)
+  const statusUrl = f.origin + "/internal/changelog/status"
+  assert.equal((await fetch(statusUrl)).status, 401)
+  const status = await fetch(statusUrl, { headers: { "X-Internal-Key": internalKey } })
+  assert.equal(status.status, 200)
+  assert.equal(status.headers.get("Cache-Control"), "private, no-store")
+  assert.deepEqual(await status.json(), { revision: "1", cacheRevision: "1" })
 })

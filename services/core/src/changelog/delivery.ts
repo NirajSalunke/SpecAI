@@ -17,7 +17,10 @@ type Dependencies = {
 const deliveryId = z
   .string()
   .regex(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i)
-const jobPayload = z.strictObject({ deliveryId })
+const jobPayload = z.union([
+  z.strictObject({ deliveryId }),
+  z.strictObject({ reconcile: z.literal(true) }),
+])
 const pushPayload = z.object({
   ref: z.string(),
   deleted: z.boolean(),
@@ -54,6 +57,7 @@ const invalidBody: express.ErrorRequestHandler = (error, _req, res, next) => {
 export function createChangelogDeliveryRoutes(deps: Dependencies): {
   router: express.Router
   trigger: express.RequestHandler
+  status: express.RequestHandler
 } {
   const router = express.Router()
   let activeWebhooks = 0
@@ -170,9 +174,9 @@ export function createChangelogDeliveryRoutes(deps: Dependencies): {
         return
       }
 
-      const id = job.data.deliveryId
+      const id = "deliveryId" in job.data ? job.data.deliveryId : null
       try {
-        const status = await deps.deliveries.status(id)
+        const status = id === null ? "scheduled" : await deps.deliveries.status(id)
         if (!status || status === "processed") {
           res.sendStatus(204)
           return
@@ -185,10 +189,11 @@ export function createChangelogDeliveryRoutes(deps: Dependencies): {
         if (BigInt(result.revision) > BigInt(result.cacheRevision))
           await deps.publish(result.revision)
         await deps.deliveries.complete(id, result.revision)
+        if (id === null) console.info("Changelog reconciliation completed", { status: result.status, revision: result.revision, imported: result.imported })
         res.sendStatus(204)
       } catch {
-        await deps.deliveries.fail(id, "WORKER_FAILED").catch(() => undefined)
-        console.warn("Changelog worker will retry", { deliveryId: id })
+        if (id !== null) await deps.deliveries.fail(id, "WORKER_FAILED").catch(() => undefined)
+        console.warn("Changelog worker will retry", { deliveryId: id, scheduled: id === null })
         res.sendStatus(503)
       }
     },
@@ -198,5 +203,13 @@ export function createChangelogDeliveryRoutes(deps: Dependencies): {
   const trigger: express.RequestHandler = async (_req, res) => {
     await accept(randomUUID(), "manual", res)
   }
-  return { router, trigger }
+  const status: express.RequestHandler = async (_req, res) => {
+    res.set("Cache-Control", "private, no-store")
+    try {
+      res.json(await deps.deliveries.summary())
+    } catch {
+      res.status(503).json({ error: "CHANGELOG_STATUS_UNAVAILABLE" })
+    }
+  }
+  return { router, trigger, status }
 }
