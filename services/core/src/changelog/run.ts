@@ -2,6 +2,13 @@ import { connectDatabase, syncChangelog } from "@workspace/db"
 import { z } from "zod"
 import { createGitHubSource } from "./github.js"
 
+const args = process.argv.slice(2)
+const fullHistory = args.length === 1 && args[0] === "--full-history"
+if (args.length && !fullHistory) {
+  console.error("Usage: pnpm --filter @specai/core changelog:sync [--full-history]")
+  process.exit(1)
+}
+
 const parsed = z.object({
   CHANGELOG_NAMESPACE: z.literal("dev").default("dev"),
   DATABASE_URL: z.string().refine((value) => {
@@ -35,10 +42,10 @@ try {
   let skipped = 0
   const result = await syncChangelog(connection.db, env.CHANGELOG_NAMESPACE,
     `github:${env.GITHUB_REPO_ID}:${env.GITHUB_BRANCH}`, async (previous) => {
-      const plan = await github(previous)
+      const plan = await github(previous, fullHistory)
       skipped = plan.skipped
       return plan
-    })
+    }, { force: fullHistory })
   console.info("Changelog sync", { ...result, skipped })
 } catch (error) {
   const reason = error instanceof Error && /^[A-Z][A-Z0-9_]+$/.test(error.message)

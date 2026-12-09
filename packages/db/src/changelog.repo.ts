@@ -19,7 +19,8 @@ export async function syncChangelog(
   db: PostgresJsDatabase,
   namespace: Namespace,
   source: string,
-  plan: (previousHead: string | null) => Promise<SyncPlan>
+  plan: (previousHead: string | null) => Promise<SyncPlan>,
+  { force = false } = {}
 ) {
   return db.transaction(async (tx) => {
     // Entries share a namespace, so a second source must take the same lock.
@@ -37,7 +38,7 @@ export async function syncChangelog(
       throw new Error("CHANGELOG_SOURCE_MISMATCH")
 
     const batch = await plan(state?.lastSyncedSha ?? null)
-    const changed = batch.head !== state?.lastSyncedSha
+    const changed = force || batch.head !== state?.lastSyncedSha
     const now = new Date().toISOString()
     if (changed) {
       for (let offset = 0; offset < batch.entries.length; offset += 100) {

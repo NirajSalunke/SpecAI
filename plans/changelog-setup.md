@@ -57,6 +57,8 @@ A successful first run reports `synced`, the revision and the imported row count
 
 ## Phase 3 Core reads
 
+For a one-off dev repair, build as above and run `pnpm --filter @specai/core changelog:sync --full-history`. It reimports all reachable `main` commits even when the checkpoint already matches GitHub. After repair, trigger the deployed Core sync against the same namespace to publish the new revision and revalidate Vercel.
+
 Set `CORE_INTERNAL_API_KEY`, `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in the root `.env`. Keep `GITHUB_REPO_ID` and `CHANGELOG_NAMESPACE` there and keep `DATABASE_URL` in `services/core/.env`. Start with `pnpm --filter @specai/core dev`. Call `GET http://localhost:3200/changelog` with the `X-Internal-Key` header. Supported query parameters are `q`, `type`, `scope`, `author`, `from`, `to`, `limit` and `cursor`. Dates use `YYYY-MM-DD` and both bounds are inclusive in UTC. Pass the same filters with a returned cursor.
 
 Redis caches the default and type-only first pages. The version pointer is checked against Postgres at most every 30 seconds per running Core process under normal operation. This keeps manual Phase 2 syncs visible before webhook-driven invalidation exists. Free-text search bypasses result caching. On a matching cached response during an outage, read `freshness` and `asOf` to identify stale data.

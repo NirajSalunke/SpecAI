@@ -82,3 +82,17 @@ test("private or mismatched repositories fail before commit retrieval", async ()
     Response.json({ id: 10, private: true, full_name: "Example/Project" }))
   await assert.rejects(load(null), /GITHUB_SOURCE_MISMATCH/)
 })
+
+test("full history repair scans older pages even when the checkpoint is current", async () => {
+  let pages = 0
+  const load = fake((path) => {
+    pages++
+    assert.equal(path, `/commits?sha=${target}&per_page=100&page=${pages}`)
+    const start = 2001 - (pages - 1) * 100
+    return Response.json(Array.from({ length: pages === 21 ? 1 : 100 }, (_, i) => row(sha(start - i))))
+  })
+  const plan = await load(target, true)
+  assert.equal(pages, 21)
+  assert.equal(plan.entries.length, 2001)
+  assert.ok(plan.reachable.has(previous))
+})
