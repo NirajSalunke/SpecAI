@@ -42,3 +42,12 @@ test("env validation accepts a valid namespace and reports invalid field names",
     assert.throws(() => readEnv({ ...env, [field]: value }), new RegExp(field))
   }
 })
+
+test("changelog delivery requires a complete setup and fixed HTTPS destinations", () => {
+  const env = { CHANGELOG_NAMESPACE: "dev", CORE_INTERNAL_API_KEY: key }
+  assert.throws(() => readEnv({ ...env, GITHUB_WEBHOOK_SECRET: key }), /QSTASH_TOKEN/)
+  assert.throws(() => readEnv({ ...env, CHANGELOG_WORKER_URL: "not-a-url" }), /CHANGELOG_WORKER_URL/)
+  assert.throws(() => readEnv({
+    ...env, CHANGELOG_REVALIDATE_URL: "https://web.example.com/api/revalidate/changelog?tag=other",
+  }), /CHANGELOG_REVALIDATE_URL/)
+})
