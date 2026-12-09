@@ -16,6 +16,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || "playwright")
 
 const cw = path.resolve(__dirname, "..")
 const key = "z".repeat(32)
+const revalidateSecret = "r".repeat(32)
 const port = Number(process.env.CHANGELOG_TEST_WEB_PORT || 43212)
 const webOrigin = `http://localhost:${port}`
 const screenshots = process.env.CHANGELOG_SCREENSHOTS
@@ -47,6 +48,7 @@ const entries = Array.from({ length: 14 }, (_, index) => {
   }
 })
 let stub, server, browser
+let publishedEntries = entries
 
 before(async () => {
   stub = http
@@ -60,8 +62,8 @@ before(async () => {
       }
       const limit = Number(query.get("limit") ?? 20)
       const items =
-        term === "absent" || term === "older" ? [] : entries.slice(0, limit)
-      const hasMore = items.length < entries.length && items.length > 0
+        term === "absent" || term === "older" ? [] : publishedEntries.slice(0, limit)
+      const hasMore = items.length < publishedEntries.length && items.length > 0
       response.writeHead(200, { "Content-Type": "application/json" }).end(
         JSON.stringify({
           items,
@@ -98,6 +100,7 @@ before(async () => {
         ...process.env,
         CHANGELOG_SOURCE: "core",
         CORE_INTERNAL_API_KEY: key,
+        CHANGELOG_REVALIDATE_SECRET: revalidateSecret,
         CORE_BASE_URL: `http://127.0.0.1:${stub.address().port}`,
       },
     }
@@ -550,4 +553,28 @@ test("responsive screenshots and first title above the fold", async (t) => {
       )
     }
   }
+})
+
+test("authorized revalidation immediately withdraws the old cached changelog", async (t) => {
+  const page = await openPage(t)
+  await entryHeading(page).waitFor()
+  publishedEntries = entries.slice(1)
+  const url = webOrigin + "/api/revalidate/changelog"
+  const post = (secret) => fetch(url, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + secret },
+    signal: AbortSignal.timeout(8000),
+  })
+
+  assert.equal((await post(key)).status, 401)
+  const cached = await fetch(webOrigin + "/changelog", { signal: AbortSignal.timeout(8000) })
+  assert.ok((await cached.text()).includes(title))
+
+  const response = await post(revalidateSecret)
+  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), { revalidated: true })
+  const fresh = await fetch(webOrigin + "/changelog", { signal: AbortSignal.timeout(8000) })
+  const html = await fresh.text()
+  assert.ok(html.includes("Changelog update 2"))
+  assert.ok(!html.includes(title))
 })

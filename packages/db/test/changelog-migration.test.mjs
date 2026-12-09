@@ -8,6 +8,7 @@ import { migrate } from "drizzle-orm/postgres-js/migrator"
 import postgres from "postgres"
 import { changelogSyncState } from "../dist/changelog.schema.js"
 import { syncChangelog } from "../dist/changelog.repo.js"
+import { createChangelogDeliveries } from "../dist/changelog-delivery.repo.js"
 
 const allowedTables = new Set(["changelog_entries", "changelog_sync_state", "webhook_deliveries"])
 const apiRoles = ["anon", "authenticated", "service_role"]
@@ -126,6 +127,18 @@ test("migration isolates a real core login and denies the Supabase API roles", a
     })
     assert.equal(replay.status, "unchanged")
     assert.equal(replay.revision, "9007199254740994")
+
+    const deliveries = createChangelogDeliveries(db, "dev", "fixture")
+    assert.equal(await deliveries.record("delivery-1", "push"), "pending")
+    await deliveries.fail("delivery-1", "QUEUE_UNAVAILABLE")
+    assert.equal(await deliveries.record("delivery-1", "push"), "failed")
+    await deliveries.complete("delivery-1", replay.revision)
+    await deliveries.fail("delivery-1", "WORKER_FAILED")
+    assert.equal(await deliveries.record("delivery-1", "push"), "processed")
+    await deliveries.record("older-delivery", "push")
+    await deliveries.complete("older-delivery", "9007199254740993")
+    const [published] = await core`select cache_revision from changelog_sync_state`
+    assert.equal(published.cache_revision, replay.revision)
 
     for (const role of apiRoles) {
       for (const table of allowedTables) {

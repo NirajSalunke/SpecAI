@@ -2,8 +2,13 @@ import { createHash, timingSafeEqual } from "node:crypto"
 import express from "express"
 import { ChangelogReadError } from "./changelog/read.js"
 import type { ChangelogReadService } from "./changelog/read.js"
+import type { createChangelogDeliveryRoutes } from "./changelog/delivery.js"
 
-export function createApp(internalKey: string, changelog?: ChangelogReadService): express.Express {
+export function createApp(
+  internalKey: string,
+  changelog?: ChangelogReadService,
+  delivery?: ReturnType<typeof createChangelogDeliveryRoutes>
+): express.Express {
   const app = express()
   app.disable("x-powered-by")
   app.get("/health", (_req, res) => {
@@ -20,7 +25,10 @@ export function createApp(internalKey: string, changelog?: ChangelogReadService)
     }
     next()
   }
+  // The exact worker route uses a QStash signature. Other internal routes use the internal key.
+  if (delivery) app.use(delivery.router)
   app.use("/internal", requireInternalKey)
+  if (delivery) app.post("/internal/changelog/sync", delivery.trigger)
   app.get("/changelog", requireInternalKey, async (req, res) => {
     res.set("Cache-Control", "private, no-store")
     if (!changelog) {
@@ -37,7 +45,11 @@ export function createApp(internalKey: string, changelog?: ChangelogReadService)
     } catch (error) {
       const status = error instanceof ChangelogReadError ? error.status : 503
       res.set("Retry-After", status === 429 ? "60" : "1")
-      res.status(status).json({ error: status === 429 ? "RATE_LIMITED" : "CHANGELOG_UNAVAILABLE" })
+      res
+        .status(status)
+        .json({
+          error: status === 429 ? "RATE_LIMITED" : "CHANGELOG_UNAVAILABLE",
+        })
     }
   })
   return app
