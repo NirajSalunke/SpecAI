@@ -1,150 +1,23 @@
-import Form from "next/form"
 import Link from "next/link"
-import { Input } from "@workspace/ui/components/input"
+import {
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
+} from "@workspace/ui/components/avatar"
 import { Button } from "@workspace/ui/components/button"
-import type { ChangelogPage } from "@workspace/db/contracts/changelog"
+import type { ChangelogAuthor } from "@workspace/db/contracts/changelog"
 import { landingMono, pineButton } from "../_components/landing-ui"
-import { changelogHref, changelogQueryString, changelogTypes } from "./query"
+import { changelogHref, changelogTypes } from "./query"
+import { ChangelogFilters } from "./changelog-filters"
 import type { ChangelogQuery } from "./query"
 import type { ChangelogResult } from "./core"
 
-const control =
-  "h-11 min-w-0 w-full rounded-evidence border border-line bg-sheet px-3 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--landing-focus)]"
-const label = "grid min-w-0 gap-1.5 text-sm font-medium"
 const dateFormat = new Intl.DateTimeFormat("en", {
   dateStyle: "long",
   timeZone: "UTC",
 })
-const dateTimeFormat = new Intl.DateTimeFormat("en", {
-  dateStyle: "medium",
-  timeStyle: "short",
-  timeZone: "UTC",
-})
 export const entryLayout =
   "grid grid-cols-[minmax(8rem,1fr)_minmax(0,3fr)] gap-x-8 gap-y-3 border-t border-line py-7 [@media(max-width:640px)]:grid-cols-1"
-
-function options(items: { value: string; count: number }[], current?: string) {
-  return (
-    <>
-      {current && !items.some(({ value }) => value === current) && (
-        <option value={current}>{current}</option>
-      )}
-      {items.map(({ value, count }) => (
-        <option key={value} value={value}>
-          {value} ({count})
-        </option>
-      ))}
-    </>
-  )
-}
-
-function Filters({
-  query,
-  facets,
-}: {
-  query: ChangelogQuery
-  facets?: ChangelogPage["facets"]
-}) {
-  return (
-    <Form
-      action="/changelog"
-      aria-label="Filter changelog"
-      className="mt-8 grid max-w-[54rem] gap-4 rounded-landing-panel border border-line bg-wash p-4 sm:p-5"
-      key={changelogQueryString(query)}
-    >
-      {query.limit && <input type="hidden" name="limit" value={query.limit} />}
-      <label className={label}>
-        Search changes
-        <Input
-          type="search"
-          name="q"
-          maxLength={100}
-          defaultValue={query.q}
-          className={control}
-          placeholder="Search titles and descriptions"
-        />
-      </label>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <label className={label}>
-          Type
-          <select
-            name="type"
-            defaultValue={query.type ?? ""}
-            className={control}
-          >
-            <option value="">All types</option>
-            {Object.entries(changelogTypes).map(([value, text]) => {
-              const count = facets?.types.find(
-                (facet) => facet.value === value
-              )?.count
-              return (
-                <option key={value} value={value}>
-                  {count ? `${text} (${count})` : text}
-                </option>
-              )
-            })}
-          </select>
-        </label>
-        <label className={label}>
-          Scope
-          <select
-            name="scope"
-            defaultValue={query.scope ?? ""}
-            className={control}
-          >
-            <option value="">All scopes</option>
-            {options(facets?.scopes ?? [], query.scope)}
-          </select>
-        </label>
-        <label className={label}>
-          Author
-          <select
-            name="author"
-            defaultValue={query.author ?? ""}
-            className={control}
-          >
-            <option value="">All authors</option>
-            {options(facets?.authors ?? [], query.author)}
-          </select>
-        </label>
-      </div>
-      <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-3">
-        <label className={label}>
-          From date
-          <input
-            type="date"
-            name="from"
-            defaultValue={query.from}
-            className={control}
-          />
-        </label>
-        <label className={label}>
-          To date
-          <input
-            type="date"
-            name="to"
-            defaultValue={query.to}
-            className={control}
-          />
-        </label>
-        <div className="flex flex-wrap items-center gap-3 sm:justify-end">
-          <Button
-            type="submit"
-            className={pineButton + " min-h-11 hover:bg-pine/85"}
-          >
-            Apply filters
-          </Button>
-          <Link
-            href="/changelog"
-            className="inline-flex min-h-11 items-center text-sm text-pine underline underline-offset-4"
-          >
-            Reset
-          </Link>
-        </div>
-      </div>
-    </Form>
-  )
-}
 
 function Retry({ query }: { query: ChangelogQuery }) {
   return (
@@ -194,7 +67,18 @@ export function LiveChangelog({
   const firstPage = !filtered && !filters.cursor && !filters.limit
   return (
     <>
-      <Filters query={filters} facets={page?.facets} />
+      <ChangelogFilters
+        query={filters}
+        facets={page?.facets}
+        summary={
+          page && {
+            asOf: page.asOf,
+            freshness: page.freshness,
+            hasMore: page.hasMore,
+            count: page.items.length,
+          }
+        }
+      />
       {result.kind === "invalid" ? (
         <ChangelogNotice title="This changelog link couldn’t be used.">
           <p className="text-muted-ink">
@@ -233,15 +117,7 @@ export function LiveChangelog({
           )}
         </>
       ) : page ? (
-        <section className="mt-8 max-w-[54rem]" aria-label="Changelog results">
-          <p className={landingMono + " text-muted-ink"} role="status">
-            {page.freshness === "stale"
-              ? "Showing cached results from "
-              : "Last checked "}
-            <time dateTime={page.asOf}>
-              {dateTimeFormat.format(new Date(page.asOf))} UTC
-            </time>
-          </p>
+        <section className="max-w-[54rem]" aria-label="Changelog results">
           {page.items.length ? (
             <ol className="mt-4 p-0" role="list">
               {page.items.map((entry) => (
@@ -276,7 +152,7 @@ export function LiveChangelog({
                       </p>
                     )}
                     <div className="mt-2 flex flex-wrap items-center gap-x-4 text-sm text-muted-ink">
-                      <span>{entry.author.name}</span>
+                      <AuthorAttribution author={entry.author} />
                       {entry.coAuthors.length > 0 && (
                         <span>
                           with{" "}
@@ -344,5 +220,33 @@ export function LiveChangelog({
         </section>
       ) : null}
     </>
+  )
+}
+function AuthorAttribution({ author }: { author: ChangelogAuthor }) {
+  const label = author.login ?? author.name
+  const content = (
+    <>
+      <Avatar size="sm" aria-hidden="true" className="after:border-line">
+        {author.avatarUrl && <AvatarImage src={author.avatarUrl} alt="" />}
+        <AvatarFallback className="bg-wash text-muted-ink">
+          {Array.from(label.trim())[0]?.toUpperCase() ?? "?"}
+        </AvatarFallback>
+      </Avatar>
+      <span className="min-w-0 break-words">{label}</span>
+    </>
+  )
+  const layout = "inline-flex min-h-11 min-w-0 items-center gap-2"
+  return author.login ? (
+    <a
+      href={`https://github.com/${encodeURIComponent(author.login)}`}
+      className={
+        layout +
+        " text-pine underline decoration-line underline-offset-4 hover:decoration-pine"
+      }
+    >
+      {content}
+    </a>
+  ) : (
+    <span className={layout}>{content}</span>
   )
 }
