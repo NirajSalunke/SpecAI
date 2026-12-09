@@ -28,7 +28,10 @@ export function createApp(
   // The exact worker route uses a QStash signature. Other internal routes use the internal key.
   if (delivery) app.use(delivery.router)
   app.use("/internal", requireInternalKey)
-  if (delivery) app.post("/internal/changelog/sync", delivery.trigger)
+  if (delivery) {
+    app.post("/internal/changelog/sync", delivery.trigger)
+    app.get("/internal/changelog/status", delivery.status)
+  }
   app.get("/changelog", requireInternalKey, async (req, res) => {
     res.set("Cache-Control", "private, no-store")
     if (!changelog) {
@@ -45,11 +48,9 @@ export function createApp(
     } catch (error) {
       const status = error instanceof ChangelogReadError ? error.status : 503
       res.set("Retry-After", status === 429 ? "60" : "1")
-      res
-        .status(status)
-        .json({
-          error: status === 429 ? "RATE_LIMITED" : "CHANGELOG_UNAVAILABLE",
-        })
+      res.status(status).json({
+        error: status === 429 ? "RATE_LIMITED" : "CHANGELOG_UNAVAILABLE",
+      })
     }
   })
   return app

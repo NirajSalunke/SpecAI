@@ -1,4 +1,4 @@
-import { and, eq, gte, lt, ne } from "drizzle-orm"
+import { and, count, eq, gte, lt, ne } from "drizzle-orm"
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js"
 import { changelogSyncState, webhookDeliveries } from "./changelog.schema.js"
 
@@ -25,6 +25,32 @@ export function createChangelogDeliveries(
 
   return {
     status,
+    async summary() {
+      const [[state], backlog] = await Promise.all([
+        db.select({
+          head: changelogSyncState.lastSyncedSha,
+          lastSuccess: changelogSyncState.lastSuccess,
+          revision: changelogSyncState.revision,
+          cacheRevision: changelogSyncState.cacheRevision,
+        }).from(changelogSyncState).where(and(
+          eq(changelogSyncState.namespace, namespace),
+          eq(changelogSyncState.source, source)
+        )).limit(1),
+        db.select({ status: webhookDeliveries.status, total: count() })
+          .from(webhookDeliveries)
+          .where(and(eq(webhookDeliveries.namespace, namespace), ne(webhookDeliveries.status, "processed")))
+          .groupBy(webhookDeliveries.status),
+      ])
+      return {
+        namespace,
+        head: state?.head ?? null,
+        lastSuccess: state?.lastSuccess ?? null,
+        revision: (state?.revision ?? 0n).toString(),
+        cacheRevision: (state?.cacheRevision ?? 0n).toString(),
+        pending: backlog.find((row) => row.status === "pending")?.total ?? 0,
+        failed: backlog.find((row) => row.status === "failed")?.total ?? 0,
+      }
+    },
     async record(id: string, event: "push" | "manual") {
       await db
         .insert(webhookDeliveries)
@@ -38,7 +64,7 @@ export function createChangelogDeliveries(
         .set({ status: "failed", errorCode: code })
         .where(and(receipt(id), ne(webhookDeliveries.status, "processed")))
     },
-    async complete(id: string, revision: string) {
+    async complete(id: string | null, revision: string) {
       const version = BigInt(revision)
       await db.transaction(async (tx) => {
         await tx
@@ -52,6 +78,7 @@ export function createChangelogDeliveries(
               gte(changelogSyncState.revision, version)
             )
           )
+        if (id === null) return
         await tx
           .update(webhookDeliveries)
           .set({

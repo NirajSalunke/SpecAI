@@ -40,7 +40,7 @@ Use the dev deployment and database first. Keep dev and prod in separate databas
 | 5 | **Secret** `GITHUB_WEBHOOK_SECRET` | Generate a fresh 32-byte key with the command above. Store in root `.env` and Render core. In GitHub **Repository Settings → Webhooks → Add webhook**, enter the Render core URL plus `/webhooks/github`, choose `application/json`, paste the same secret, enable SSL verification and subscribe to push only. Start with the dev endpoint. |
 | 5 | `QSTASH_URL`, **secrets** `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY` | In the Upstash **QStash** console, copy the regional URL, API token, and signing keys from the same region into root `.env` and Render Core. The default is EU. For US East use `https://qstash-us-east-1.upstash.io`. Set `CHANGELOG_WORKER_URL` to the corresponding public Core URL plus `/internal/changelog/worker`. [QStash regions](https://upstash.com/docs/qstash/howto/multi-region) |
 | 5 | `CHANGELOG_REVALIDATE_URL`, **secret** `CHANGELOG_REVALIDATE_SECRET` | Generate a fresh key with the command above. Put it in root `.env`, Render core, `apps/web/.env.local` and Vercel for that environment. Set the URL in core to the matching Vercel origin plus `/api/revalidate/changelog`. |
-| 6 | Reconciliation schedule | In QStash **Schedules** create an environment-specific schedule with UTC cron `17 */6 * * *` targeting the signed worker URL. Enable dev first and check account-wide capacity before enabling prod. |
+| 6 | Reconciliation schedule | In QStash **Schedules** create an environment-specific schedule using the settings below. Enable dev first and check account-wide capacity before enabling prod. |
 
 [GitHub repository API](https://docs.github.com/en/rest/repos/repos#get-a-repository) · [GitHub webhook setup](https://docs.github.com/en/webhooks/using-webhooks/creating-webhooks) · [Upstash Redis REST](https://upstash.com/docs/redis/features/restapi) · [QStash security](https://upstash.com/docs/qstash/features/security) · [Vercel environment variables](https://vercel.com/docs/environment-variables)
 
@@ -56,6 +56,8 @@ pnpm --filter @specai/core changelog:sync
 A successful first run reports `synced`, the revision and the imported row count. Repeat it with the same GitHub head and expect `unchanged` and the same revision. A concurrent invocation returns `busy`. A moved head or upstream failure leaves the last published snapshot and checkpoint intact. The one-shot CLI is limited to the dev namespace. Webhook dispatch, scheduling and the public read path ship in later phases.
 
 ## Phase 3 Core reads
+
+For a one-off dev repair, build as above and run `pnpm --filter @specai/core changelog:sync --full-history`. It reimports all reachable `main` commits even when the checkpoint already matches GitHub. After repair, trigger the deployed Core sync against the same namespace to publish the new revision and revalidate Vercel.
 
 Set `CORE_INTERNAL_API_KEY`, `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in the root `.env`. Keep `GITHUB_REPO_ID` and `CHANGELOG_NAMESPACE` there and keep `DATABASE_URL` in `services/core/.env`. Start with `pnpm --filter @specai/core dev`. Call `GET http://localhost:3200/changelog` with the `X-Internal-Key` header. Supported query parameters are `q`, `type`, `scope`, `author`, `from`, `to`, `limit` and `cursor`. Dates use `YYYY-MM-DD` and both bounds are inclusive in UTC. Pass the same filters with a returned cursor.
 
@@ -80,6 +82,25 @@ After SQL approval, set **secret** `CHANGELOG_TEST_DATABASE_URL` to a fresh, emp
 5. If queueing fails, use GitHub **Recent Deliveries → Redeliver**. If a worker hits the retry limit, retry it from QStash or redeliver the GitHub event. An incomplete cache publication is retried against the same revision. Phase 6 adds scheduled recovery for missed deliveries.
 
 The callback hard-expires the changelog tag for each unpublished revision. This keeps a retried history rewrite from serving withdrawn entries while the next page is refreshed. Pages already open in a browser pick up the refreshed data on a subsequent request.
+
+## Phase 6 reconciliation and cutover
+
+Deploy Core before creating the schedule. In the same QStash region as Core, configure one schedule for dev:
+
+| Setting | Value |
+| --- | --- |
+| Schedule ID | `specai-changelog-dev` |
+| Cron (UTC) | `17 3,9,15,21 * * *` |
+| Destination | Exact configured `CHANGELOG_WORKER_URL` |
+| Method | `POST` |
+| Content-Type | `application/json` |
+| Body | `{"reconcile":true}` |
+| Retries | `2` |
+| Timeout | `90s`, where supported by the QStash plan |
+
+QStash signs the request automatically. Send a one-off QStash message with the same destination and body for an immediate smoke test. Expect `204` in QStash Logs, `Changelog reconciliation completed` in Render logs, and an updated `lastSuccess` from `GET /internal/changelog/status` with `X-Internal-Key`. On a missed push, the checkpoint should move to the current `main` SHA and `cacheRevision` should catch up to `revision`. Older failed webhook receipts can remain for debugging even after reconciliation repairs the changelog. Investigate if the last successful check is more than 12 hours old or the revision stays ahead of the cache revision.
+
+Before cutover, verify a missed push is recovered in dev, check account quotas, and rehearse the Vercel `CHANGELOG_SOURCE=static` rollback and redeploy in dev. Roll out to production only after review using its own Core endpoint and namespace. Pause the relevant QStash schedule if recurring retries need investigation.
 
 ## Dev rollout and recovery
 
