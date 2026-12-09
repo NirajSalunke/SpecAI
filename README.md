@@ -1,21 +1,9 @@
-# shadcn/ui monorepo template
+# SpecAI
 
-This is a Next.js monorepo template with shadcn/ui.
+**Give your team one place to ask what changed, what was agreed, and what to build next.**
 
-## Adding components
+SpecAI brings project context from client emails, Jira, Confluence, and other sources into a shared knowledge base. Developers can ask questions in a team conversation and trace answers back to the source. Business analysts can review proposed changes and keep an approved, versioned record of requirements.
 
-To add components to your app, run the following command at the root of your `web` app:
-
-```bash
-pnpm dlx shadcn@latest add button -c apps/web
-```
-
-This will place the ui components in the `packages/ui/src/components` directory.
-
-## Using components
-
-To use the components in your app, import them from the `ui` package.
-
-```tsx
-import { Button } from "@workspace/ui/components/button";
-```
+<center>
+<image src="public/image.png">
+</center>
