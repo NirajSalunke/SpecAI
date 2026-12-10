@@ -12,7 +12,7 @@ import {
 
 // A local clock lets an illustration finish at reading speed, even after a visitor
 // scrolls away, switches tabs, or replays a conversation.
-export function useStoryClock(duration: number, replay = 0) {
+export function useStoryClock(duration: number, replay = 0, enabled = true) {
   const ref = useRef<HTMLDivElement>(null)
   const visible = useInView(ref, { amount: 0.2 })
   const reduced = useReducedMotion()
@@ -25,7 +25,7 @@ export function useStoryClock(duration: number, replay = 0) {
       time.set(duration)
       return
     }
-    if (!visible || time.get() >= duration) return
+    if (!enabled || !visible || time.get() >= duration) return
     const player = animate(time, duration, {
       duration: duration - time.get(),
       ease: "linear",
@@ -41,7 +41,7 @@ export function useStoryClock(duration: number, replay = 0) {
       player.stop()
       document.removeEventListener("visibilitychange", sync)
     }
-  }, [duration, reduced, visible, time, replay])
+  }, [duration, enabled, reduced, visible, time, replay])
   return { ref, time }
 }
 

@@ -20,7 +20,8 @@ import { EvidenceCard, landingMono } from "./landing-ui"
 const messageCard = "w-[88%] bg-sheet p-[clamp(.85rem,1.65vw,1.5rem)] text-ink [@media(max-width:1023px)]:w-[94%]"
 const messageByline = "flex flex-wrap items-center gap-[.45rem] text-[clamp(.72rem,1vw,.9rem)] font-semibold"
 const messageInitial = "grid size-[1.55rem] flex-none place-items-center rounded-full bg-rose text-red"
-const messageTime = landingMono + " ml-auto font-normal whitespace-nowrap text-muted-ink"
+const heroMono = "text-landing-mono [font-family:monospace]"
+const messageTime = heroMono + " ml-auto font-normal whitespace-nowrap text-muted-ink"
 const messageText = "mt-[.65rem] text-[clamp(1rem,1.7vw,1.5rem)] leading-[1.2] tracking-[-.035em]"
 
 export function HeroDesk() {
@@ -114,7 +115,7 @@ export function HeroDesk() {
           <CalendarDays size={17} aria-hidden="true" /> Calendar invitation
         </div>
         <strong className="my-[.4rem] block text-[clamp(1.35rem,2.2vw,2rem)] tracking-[-.045em]">Requirements alignment</strong>
-        <p className={landingMono + " flex flex-wrap justify-between gap-x-2 gap-y-1"}>
+        <p className={heroMono + " flex flex-wrap justify-between gap-x-2 gap-y-1"}>
           09:30 – 10:00 <span>30 min</span>
         </p>
       </EvidenceCard>

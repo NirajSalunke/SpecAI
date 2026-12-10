@@ -13,6 +13,7 @@ type RippleActionProps = {
   className?: string
   children: ReactNode
   disabled?: boolean
+  "aria-disabled"?: boolean
   onClick?: (event: MouseEvent<HTMLElement>) => void
 }
 
@@ -22,6 +23,7 @@ export function RippleAction({
   className,
   children,
   disabled,
+  "aria-disabled": ariaDisabled,
   onClick,
 }: RippleActionProps) {
   const [ripple, setRipple] = useState<Ripple | null>(null)
@@ -80,5 +82,5 @@ export function RippleAction({
     return <Link href={href} data-landing-cta={navbar || undefined} className={classes} onClick={handleClick}>{content}</Link>
   }
 
-  return <button type="button" disabled={disabled} className={classes} onClick={handleClick}>{content}</button>
+  return <button type="button" disabled={disabled} aria-disabled={ariaDisabled} className={classes} onClick={handleClick}>{content}</button>
 }
