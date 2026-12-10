@@ -1,24 +1,48 @@
 import { createApp } from "./app.js"
 import { readEnv } from "./env.js"
-import { connectDatabase, createChangelogDeliveries, createChangelogReader, syncChangelog } from "@workspace/db"
-import { createChangelogReadService, createRedisCache } from "./changelog/read.js"
+import {
+  connectDatabase,
+  createChangelogDeliveries,
+  createChangelogReader,
+  syncChangelog,
+} from "@workspace/db"
+import {
+  createChangelogReadService,
+  createRedisCache,
+} from "./changelog/read.js"
 import { createChangelogDeliveryRoutes } from "./changelog/delivery.js"
 import { createGitHubSource } from "./changelog/github.js"
 import { createChangelogProviders } from "./changelog/providers.js"
 
 const env = readEnv(process.env)
-const connection = env.DATABASE_URL ? connectDatabase(env.DATABASE_URL) : undefined
-const redis = env.UPSTASH_REDIS_REST_URL && env.UPSTASH_REDIS_REST_TOKEN
-  ? createRedisCache(env.UPSTASH_REDIS_REST_URL, env.UPSTASH_REDIS_REST_TOKEN)
+const connection = env.DATABASE_URL
+  ? connectDatabase(env.DATABASE_URL)
   : undefined
-const changelog = connection && env.GITHUB_REPO_ID
-  ? createChangelogReadService(createChangelogReader(connection.db, env.CHANGELOG_NAMESPACE, env.GITHUB_REPO_ID),
-    env.CHANGELOG_NAMESPACE, env.GITHUB_REPO_ID, env.CORE_INTERNAL_API_KEY, redis)
-  : undefined
+const redis =
+  env.UPSTASH_REDIS_REST_URL && env.UPSTASH_REDIS_REST_TOKEN
+    ? createRedisCache(env.UPSTASH_REDIS_REST_URL, env.UPSTASH_REDIS_REST_TOKEN)
+    : undefined
+const changelog =
+  connection && env.GITHUB_REPO_ID
+    ? createChangelogReadService(
+        createChangelogReader(
+          connection.db,
+          env.CHANGELOG_NAMESPACE,
+          env.GITHUB_REPO_ID
+        ),
+        env.CHANGELOG_NAMESPACE,
+        env.GITHUB_REPO_ID,
+        env.CORE_INTERNAL_API_KEY,
+        redis
+      )
+    : undefined
 const delivery = createDelivery()
 const app = createApp(env.CORE_INTERNAL_API_KEY, changelog, delivery)
 const server = app.listen(env.PORT, "0.0.0.0", () => {
-  console.info("Core service listening", { port: env.PORT, namespace: env.CHANGELOG_NAMESPACE })
+  console.info("Core service listening", {
+    port: env.PORT,
+    namespace: env.CHANGELOG_NAMESPACE,
+  })
 })
 
 function shutdown() {
@@ -49,23 +73,40 @@ process.once("SIGINT", shutdown)
 
 function createDelivery() {
   const readService = changelog
-  if (!connection || !readService || !env.GITHUB_REPO_ID || !env.GITHUB_WEBHOOK_SECRET ||
-      !env.QSTASH_TOKEN || !env.QSTASH_CURRENT_SIGNING_KEY || !env.QSTASH_NEXT_SIGNING_KEY ||
-      !env.CHANGELOG_WORKER_URL || !env.CHANGELOG_REVALIDATE_URL || !env.CHANGELOG_REVALIDATE_SECRET) return
+  if (
+    !connection ||
+    !readService ||
+    !env.GITHUB_REPO_ID ||
+    !env.GITHUB_WEBHOOK_SECRET ||
+    !env.QSTASH_TOKEN ||
+    !env.QSTASH_CURRENT_SIGNING_KEY ||
+    !env.QSTASH_NEXT_SIGNING_KEY ||
+    !env.CHANGELOG_WORKER_URL ||
+    !env.CHANGELOG_REVALIDATE_URL ||
+    !env.CHANGELOG_REVALIDATE_SECRET
+  )
+    return
 
   const db = connection.db
   const source = `github:${env.GITHUB_REPO_ID}:main`
   const providers = createChangelogProviders({
-    qstashUrl: env.QSTASH_URL, token: env.QSTASH_TOKEN,
-    currentSigningKey: env.QSTASH_CURRENT_SIGNING_KEY, nextSigningKey: env.QSTASH_NEXT_SIGNING_KEY,
-    workerUrl: env.CHANGELOG_WORKER_URL, revalidateUrl: env.CHANGELOG_REVALIDATE_URL,
+    qstashUrl: env.QSTASH_URL,
+    token: env.QSTASH_TOKEN,
+    currentSigningKey: env.QSTASH_CURRENT_SIGNING_KEY,
+    nextSigningKey: env.QSTASH_NEXT_SIGNING_KEY,
+    workerUrl: env.CHANGELOG_WORKER_URL,
+    revalidateUrl: env.CHANGELOG_REVALIDATE_URL,
     revalidateSecret: env.CHANGELOG_REVALIDATE_SECRET,
   })
   const plan = createGitHubSource({
-    owner: "NirajSalunke", repo: "SpecAI", repoId: Number(env.GITHUB_REPO_ID), token: env.GITHUB_TOKEN,
+    owner: "NirajSalunke",
+    repo: "SpecAI",
+    repoId: Number(env.GITHUB_REPO_ID),
+    token: env.GITHUB_TOKEN,
   })
   return createChangelogDeliveryRoutes({
-    githubSecret: env.GITHUB_WEBHOOK_SECRET, repoId: env.GITHUB_REPO_ID,
+    githubSecret: env.GITHUB_WEBHOOK_SECRET,
+    repoId: env.GITHUB_REPO_ID,
     deliveries: createChangelogDeliveries(db, env.CHANGELOG_NAMESPACE, source),
     enqueue: providers.enqueue,
     verifyWorker: providers.verifyWorker,
