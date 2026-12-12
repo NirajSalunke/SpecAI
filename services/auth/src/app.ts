@@ -1,13 +1,15 @@
 import { createHash, timingSafeEqual } from "node:crypto"
 import express from "express"
 import { Webhook } from "svix"
-import { parseClerkEvent } from "./clerk-event.js"
-import type { UserChange } from "@workspace/db"
+import { parseClerkEvent, parseWorkspaceEvent } from "./clerk-event.js"
+import type { UserChange, WorkspaceChange } from "@workspace/db"
 
 export function createApp(
   signingSecret: string,
   internalKey: string,
-  sync: (change: UserChange) => Promise<void>
+  sync: (change: UserChange) => Promise<void>,
+  syncWorkspace: (change: WorkspaceChange) => Promise<void>,
+  authorize: express.RequestHandler,
 ): express.Express {
   const app = express()
   const verifier = new Webhook(signingSecret)
@@ -40,11 +42,15 @@ export function createApp(
         return
       }
       try {
-        const change = parseClerkEvent(id, payload)
-        if (change) await sync(change)
+        const workspaceChange = parseWorkspaceEvent(id, payload)
+        if (workspaceChange) await syncWorkspace(workspaceChange)
+        else {
+          const change = parseClerkEvent(id, payload)
+          if (change) await sync(change)
+        }
         res.sendStatus(200)
       } catch {
-        console.error("Clerk user sync failed", { deliveryId: id })
+        console.error("Clerk webhook sync failed", { deliveryId: id })
         res.sendStatus(500)
       }
     }
@@ -61,5 +67,6 @@ export function createApp(
     }
     next()
   })
+  app.post("/internal/authorize", express.json({ limit: "4kb" }), authorize)
   return app
 }

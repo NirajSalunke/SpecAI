@@ -7,7 +7,8 @@ import type { createChangelogDeliveryRoutes } from "./changelog/delivery.js"
 export function createApp(
   internalKey: string,
   changelog?: ChangelogReadService,
-  delivery?: ReturnType<typeof createChangelogDeliveryRoutes>
+  delivery?: ReturnType<typeof createChangelogDeliveryRoutes>,
+  projects?: express.Router
 ): express.Express {
   const app = express()
   app.disable("x-powered-by")
@@ -28,6 +29,7 @@ export function createApp(
   // The exact worker route uses a QStash signature. Other internal routes use the internal key.
   if (delivery) app.use(delivery.router)
   app.use("/internal", requireInternalKey)
+  if (projects) app.use("/projects", requireInternalKey, projects)
   if (delivery) {
     app.post("/internal/changelog/sync", delivery.trigger)
     app.get("/internal/changelog/status", delivery.status)

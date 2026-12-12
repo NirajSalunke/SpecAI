@@ -3,6 +3,8 @@ import { drizzle } from "drizzle-orm/postgres-js"
 
 export * from "./schema.js"
 export * from "./users.repo.js"
+export * from "./workspace.repo.js"
+export * from "./projects.repo.js"
 export * from "./changelog.repo.js"
 export * from "./changelog-read.repo.js"
 export * from "./changelog-delivery.repo.js"

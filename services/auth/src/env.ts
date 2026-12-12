@@ -1,3 +1,5 @@
+import { createPublicKey } from "node:crypto"
+
 export function readEnv(env: NodeJS.ProcessEnv) {
   const url =
     env.DATABASE_URL && URL.canParse(env.DATABASE_URL)
@@ -22,5 +24,48 @@ export function readEnv(env: NodeJS.ProcessEnv) {
   const internalKey = env.INTERNAL_API_KEY
   if (!internalKey || internalKey.trim().length < 32)
     throw new Error("INTERNAL_API_KEY must contain at least 32 characters.")
-  return { databaseUrl: url.href, port, signingSecret, internalKey }
+  const secretKey = env.CLERK_SECRET_KEY
+  const publishableKey = env.CLERK_PUBLISHABLE_KEY
+  if (!secretKey || !/^sk_(test|live)_\S+$/.test(secretKey))
+    throw new Error("Invalid CLERK_SECRET_KEY")
+  if (!publishableKey || !/^pk_(test|live)_\S+$/.test(publishableKey))
+    throw new Error("Invalid CLERK_PUBLISHABLE_KEY")
+  const jwtKey = env.CLERK_JWT_KEY?.replace(/\\n/g, "\n").trim()
+  if (!jwtKey?.startsWith("-----BEGIN PUBLIC KEY-----"))
+    throw new Error("CLERK_JWT_KEY requires a PEM public key")
+  try {
+    if (createPublicKey(jwtKey).asymmetricKeyType !== "rsa") throw new Error()
+  } catch {
+    throw new Error("Invalid RSA public key in CLERK_JWT_KEY")
+  }
+  const authorizedParties = (env.CLERK_AUTHORIZED_PARTIES ?? "")
+    .split(",")
+    .map((value) => value.trim())
+  for (const value of authorizedParties) {
+    const origin = URL.canParse(value) ? new URL(value) : null
+    if (
+      !origin ||
+      origin.origin !== value ||
+      value.includes("*") ||
+      !(
+        origin.protocol === "https:" ||
+        (origin.protocol === "http:" &&
+          ["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname))
+      )
+    ) {
+      throw new Error(
+        "CLERK_AUTHORIZED_PARTIES requires comma-separated exact web origins"
+      )
+    }
+  }
+  return {
+    databaseUrl: url.href,
+    port,
+    signingSecret,
+    internalKey,
+    secretKey,
+    publishableKey,
+    jwtKey,
+    authorizedParties,
+  }
 }

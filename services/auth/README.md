@@ -30,10 +30,29 @@ Register `https://<your-render-service>/webhooks/clerk` in the matching Clerk in
 
 - `GET /health` is public and checks process availability.
 - `POST /webhooks/clerk` is deliberately exempt from `X-Internal-Key`. The service verifies the original request body with the endpoint secret, signed timestamp and delivery ID before reading any fields. Bad signatures return 400. Verified unsupported events, completed writes and processed duplicates return 200. Processing failures return 500 so Clerk can retry.
-- Only the `/internal` namespace checks `X-Internal-Key`. No internal business endpoint is needed for the webhook.
+- Only the `/internal` namespace checks `X-Internal-Key`. Core sends the same Auth internal key plus the caller’s Clerk session bearer token to `POST /internal/authorize`. The verified active org and token role scope the response.
 
 Each successful user change and its delivery receipt commit together. Older snapshots cannot overwrite newer profile data. A processed deletion receipt also protects an account whose deletion arrived before its first profile. Retain those receipts. A failed database transaction records a sanitized error when the database is reachable. Signed payloads lacking a valid primary email or timestamp return 500 and log the delivery ID for inspection in Clerk.
 
+## Workspace authorization
+
+Set these in `services/auth/.env` locally and in the matching Render Auth service environment.
+Use keys from the same Clerk instance as the caller.
+
+| Variable | Purpose |
+| --- | --- |
+| CLERK_PUBLISHABLE_KEY | Clerk instance publishable key for the Backend SDK. |
+| CLERK_SECRET_KEY | Server secret for cold workspace and membership lookups. |
+| CLERK_JWT_KEY | Clerk JWT public key in PEM format for offline session verification. |
+| CLERK_AUTHORIZED_PARTIES | Comma-separated exact browser origins issuing the sessions. Include the port for localhost. |
+
+Core will send its `AUTH_INTERNAL_API_KEY` as the Auth service’s `X-Internal-Key`. The Web-to-Core credential is separate.
+The endpoint accepts `project:read` and `project:create`. Inactive orgs and pending sessions cannot authorize.
+A cold membership lookup has a 3.5-second HTTP timeout and runs under the same transaction lock as the webhook.
+On an upstream outage Core receives 503 and can retry.
+
 ## Regression checks
 
-Build the packages, then run `pnpm --filter @specai/auth test`. To include the database checks, point `AUTH_TEST_DATABASE_URL` at a **disposable migrated database** using a restricted writer login. The test creates synthetic profiles and delivery receipts. Without that variable, only HTTP and middleware checks run.
+Build the packages, then run `pnpm --filter @specai/auth test`. The DB tests opt in through `AUTH_TEST_DATABASE_URL`. Use the restricted Auth writer login on the explicitly selected development database. Each test checks a fresh UUID namespace before writing and prints that UUID for cleanup. No Clerk dashboard or remote Auth endpoint is involved.
+
+After a successful run the workspace test leaves one soft-deleted workspace (`org_test_<uuid>_primary`), one soft-deleted membership (`test_<uuid>_primary`) and 14 workspace receipts (`test_<uuid>_<number>`). The user test prints a separate UUID and leaves one soft-deleted user (`user_test_<uuid>_primary`) and seven user receipts with its delivery prefix. A failed run may leave a subset. Use exact UUIDs when inspecting or cleaning these fixtures.

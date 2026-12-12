@@ -1,9 +1,11 @@
 import { createApp } from "./app.js"
+import { createAuthClient, createProjectsRouter } from "./projects.js"
 import { readEnv } from "./env.js"
 import {
   connectDatabase,
   createChangelogDeliveries,
   createChangelogReader,
+  createProjectsRepository,
   syncChangelog,
 } from "@workspace/db"
 import {
@@ -37,7 +39,11 @@ const changelog =
       )
     : undefined
 const delivery = createDelivery()
-const app = createApp(env.CORE_INTERNAL_API_KEY, changelog, delivery)
+const projects = connection && env.AUTH_SERVICE_URL && env.AUTH_INTERNAL_API_KEY
+  ? createProjectsRouter(createProjectsRepository(connection.db),
+      createAuthClient(env.AUTH_SERVICE_URL, env.AUTH_INTERNAL_API_KEY))
+  : undefined
+const app = createApp(env.CORE_INTERNAL_API_KEY, changelog, delivery, projects)
 const server = app.listen(env.PORT, "0.0.0.0", () => {
   console.info("Core service listening", {
     port: env.PORT,
