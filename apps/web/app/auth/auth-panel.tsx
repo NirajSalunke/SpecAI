@@ -1,10 +1,11 @@
 "use client"
 
-import { ClerkFailed, TaskChooseOrganization, TaskResetPassword, TaskSetupMFA, useSession } from "@clerk/nextjs"
+import { ClerkFailed, TaskResetPassword, TaskSetupMFA, useSession } from "@clerk/nextjs"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useRef, useState } from "react"
 import { authDestination, authUrl, type AuthMode } from "@/src/config/auth-routes"
 import { AuthForm } from "./auth-form"
+import { WorkspacePicker } from "./workspace-picker"
 
 export function AuthPanel() {
   const params = useSearchParams()
@@ -28,7 +29,7 @@ export function AuthPanel() {
     switch (session.currentTask.key) {
       case "reset-password": return <TaskResetPassword redirectUrlComplete={destination} />
       case "setup-mfa": return <TaskSetupMFA redirectUrlComplete={destination} />
-      case "choose-organization": return <TaskChooseOrganization redirectUrlComplete={destination} />
+      case "choose-organization": return <WorkspacePicker destination={destination} />
     }
   }
   if (session?.status === "active") return <p role="status">Opening SpecAI…</p>

@@ -11,6 +11,14 @@ function destination(path: string) {
   }, `Expected an HTTPS URL ending in ${path}`)
 }
 
+const authOrigin = z.url().refine(value => {
+  if (!URL.canParse(value)) return false
+  const url = new URL(value)
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
+  return (url.protocol === "https:" || (url.protocol === "http:" && loopback)) &&
+    url.pathname === "/" && !url.search && !url.hash && !url.username && !url.password
+}, "Expected an HTTPS origin or an HTTP loopback origin")
+
 const deliveryFields = [
   "GITHUB_WEBHOOK_SECRET", "QSTASH_TOKEN", "QSTASH_CURRENT_SIGNING_KEY", "QSTASH_NEXT_SIGNING_KEY",
   "CHANGELOG_WORKER_URL", "CHANGELOG_REVALIDATE_URL", "CHANGELOG_REVALIDATE_SECRET",
@@ -20,6 +28,8 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3200),
   CHANGELOG_NAMESPACE: z.enum(["dev", "prod"]),
   CORE_INTERNAL_API_KEY: z.string().min(32).regex(/^\S+$/),
+  AUTH_SERVICE_URL: optional(authOrigin),
+  AUTH_INTERNAL_API_KEY: optional(secret),
   DATABASE_URL: z.preprocess((value) => value || undefined, z.url({ protocol: /^postgres(?:ql)?$/ }).optional()),
   GITHUB_REPO_ID: z.preprocess((value) => value || undefined, z.string().regex(/^[1-9]\d{0,15}$/).optional()),
   UPSTASH_REDIS_REST_URL: z.preprocess((value) => value || undefined, z.url({ protocol: /^https$/ }).optional()),
@@ -37,9 +47,12 @@ const envSchema = z.object({
   CHANGELOG_REVALIDATE_SECRET: optional(secret),
 }).refine((env) => Boolean(env.UPSTASH_REDIS_REST_URL) === Boolean(env.UPSTASH_REDIS_REST_TOKEN),
   { path: ["UPSTASH_REDIS_REST_URL"], message: "Set the Redis URL and token together" })
-  .refine((env) => !env.DATABASE_URL || Boolean(env.GITHUB_REPO_ID),
-    { path: ["GITHUB_REPO_ID"], message: "Required when DATABASE_URL is set" })
   .superRefine((env, ctx) => {
+    if (env.AUTH_SERVICE_URL || env.AUTH_INTERNAL_API_KEY) {
+      for (const field of ["AUTH_SERVICE_URL", "AUTH_INTERNAL_API_KEY", "DATABASE_URL"] as const) {
+        if (!env[field]) ctx.addIssue({ code: "custom", path: [field], message: "Required for projects" })
+      }
+    }
     if (!deliveryFields.some((field) => env[field])) return
     for (const field of [...deliveryFields, "DATABASE_URL", "GITHUB_REPO_ID", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"] as const) {
       if (!env[field]) ctx.addIssue({ code: "custom", path: [field], message: "Required for changelog delivery" })

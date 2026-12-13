@@ -1,0 +1,84 @@
+/* Scope the shared palette on html so portaled menus and dialogs inherit it. */
+html:has([data-workspace]) {
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --card: var(--sheet);
+  --card-foreground: var(--ink);
+  --popover: var(--sheet);
+  --popover-foreground: var(--ink);
+  --primary: var(--pine);
+  --primary-foreground: var(--on-pine);
+  --secondary: var(--wash);
+  --secondary-foreground: var(--ink);
+  --muted: var(--wash);
+  --muted-foreground: var(--landing-muted-ink);
+  --accent: var(--wash);
+  --accent-foreground: var(--ink);
+  --border: color-mix(in srgb, var(--line) 52%, var(--landing-muted-ink));
+  --input: var(--border);
+  --ring: var(--landing-focus);
+  --destructive: var(--red);
+  --radius: var(--landing-evidence-radius);
+  --sidebar: var(--sheet);
+  --sidebar-foreground: var(--ink);
+  --sidebar-primary: var(--pine);
+  --sidebar-primary-foreground: var(--on-pine);
+  --sidebar-accent: var(--wash);
+  --sidebar-accent-foreground: var(--ink);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--landing-focus);
+}
+
+html:has([data-workspace]) :is([data-slot="sidebar-header"], [data-slot="sidebar-footer"]) {
+  border-color: var(--sidebar-border);
+  border-style: solid;
+}
+
+html:has([data-workspace]) [data-slot="sidebar-header"] { border-bottom-width: 1px; }
+html:has([data-workspace]) [data-slot="sidebar-footer"] { border-top-width: 1px; }
+
+html:has([data-workspace]) [data-workspace-popup] {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px -16px color-mix(in srgb, var(--ink) 16%, transparent);
+}
+
+html.dark:has([data-workspace]) [data-workspace-popup] {
+  box-shadow: 0 8px 24px -12px color-mix(in srgb, var(--mint-ink) 10%, black);
+}
+
+[data-workspace] [data-slot="input"],
+[data-workspace-popup] :is([data-slot="input"], textarea) {
+  border-radius: var(--radius);
+}
+
+[data-workspace-popup] :is([data-slot="input"], textarea):not(:focus, [aria-invalid="true"]) {
+  border-color: var(--input);
+}
+
+html:has([data-workspace]) [data-workspace-avatar-tint="0"] { background: var(--mint); color: var(--mint-ink); }
+html:has([data-workspace]) [data-workspace-avatar-tint="1"] { background: var(--wash); color: var(--ink); }
+html:has([data-workspace]) [data-workspace-avatar-tint="2"] { background: var(--apricot); color: var(--amber); }
+
+[data-workspace-progress] { visibility: hidden; transform: scaleX(.35); transform-origin: left; }
+[data-workspace]:has([data-workspace-loading], [data-workspace-nav-pending]) [data-workspace-progress] {
+  visibility: visible;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-workspace]:has([data-workspace-loading], [data-workspace-nav-pending]) [data-workspace-progress] {
+    animation: workspace-progress .9s ease-out both;
+  }
+  @keyframes workspace-progress {
+    from { transform: scaleX(.08); }
+    to { transform: scaleX(.8); }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-workspace] [data-slot^="sidebar"], [data-workspace-sidebar] {
+    transition: none;
+    animation: none;
+  }
+  html:has([data-workspace]) [data-workspace-popup] { animation: none; }
+}
