@@ -13,12 +13,12 @@ export default async function WorkspacePage() {
   const admin = roleLabel(orgRole) === "Admin"
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-5 py-10 sm:px-8 lg:px-12 lg:py-14">
-      <div className="pb-9 sm:pb-12">
+    <div className="@container mx-auto w-full max-w-[88rem] px-5 py-6 sm:px-8 lg:px-10 xl:py-8">
+      <div className="pb-5 sm:pb-6">
         <WorkspaceGreeting />
-        <p className="mt-3 text-base text-muted-ink">Here are the projects in your workspace.</p>
+        <p className="mt-2 text-base text-muted-ink">Here are the projects in your workspace.</p>
       </div>
-      <section aria-labelledby="workspace-projects" className="border-t border-border pt-6">
+      <section aria-labelledby="workspace-projects" className="border-t border-border pt-4">
         <div className="mb-4 flex min-h-11 flex-wrap items-center justify-between gap-3">
           <h2 id="workspace-projects" className="text-2xl font-semibold tracking-[-.045em]">Projects</h2>
           {admin && result.kind === "ok" && result.projects.length > 0 && <CreateProject orgId={orgId} />}
@@ -51,16 +51,16 @@ export default async function WorkspacePage() {
             </div>
           </div>
         ) : (
-          <ul className="overflow-hidden rounded-landing-panel border border-border bg-sheet">
+          <ul className="grid grid-cols-1 gap-4 @min-[49rem]:grid-cols-2">
             {result.projects.map(project => (
-              <li key={project.id} className="border-b border-border last:border-b-0">
-                <Link href={`/workspace/${project.id}`} className="group flex min-h-20 min-w-0 items-center gap-4 px-4 py-4 hover:bg-wash focus-visible:-outline-offset-2 motion-safe:transition-colors sm:px-6">
+              <li key={project.id} className="min-w-0">
+                <Link href={`/workspace/${project.id}`} className="group flex h-full min-w-0 items-start gap-3 rounded-landing-panel border border-border bg-sheet p-4 hover:border-pine hover:bg-wash focus-visible:outline-2 focus-visible:outline-pine motion-safe:transition-colors sm:p-5">
                   <span className="grid size-10 shrink-0 place-items-center rounded-evidence bg-mint text-mint-ink"><Folder aria-hidden="true" className="size-5" /></span>
                   <span className="min-w-0 flex-1">
-                    <span className="block break-words font-semibold">{project.name}</span>
-                    {project.description && <span className="mt-0.5 block truncate text-sm text-muted-ink">{project.description}</span>}
+                    <span className="block wrap-anywhere font-semibold leading-snug">{project.name}</span>
+                    {project.description && <span className="mt-2 line-clamp-2 wrap-anywhere text-sm leading-relaxed text-muted-ink">{project.description}</span>}
                   </span>
-                  <ArrowUpRight aria-hidden="true" className="size-4 shrink-0 text-muted-ink group-hover:text-pine" />
+                  <ArrowUpRight aria-hidden="true" className="mt-1 size-4 shrink-0 text-muted-ink group-hover:text-pine" />
                 </Link>
               </li>
             ))}
