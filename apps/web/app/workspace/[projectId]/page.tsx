@@ -1,0 +1,30 @@
+import { auth } from "@clerk/nextjs/server"
+import { notFound } from "next/navigation"
+import { getProject } from "../projects-check"
+import { RetryProjects } from "../workspace-shell"
+
+const date = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" })
+
+export default async function ProjectPage({ params }: { params: Promise<{ projectId: string }> }) {
+  const { orgId } = await auth()
+  if (!orgId) return null
+  const { projectId } = await params
+  const result = await getProject(projectId)
+  if (result.kind === "missing") notFound()
+  if (result.kind === "error") {
+    return <div role="alert" className="mx-auto w-full max-w-6xl px-5 py-10 sm:px-8 lg:px-12"><h1 className="text-2xl font-semibold">Couldn’t load this project</h1><p className="mt-2 text-muted-ink">{result.message}</p><RetryProjects /></div>
+  }
+
+  const project = result.project
+  return (
+    <div className="mx-auto w-full max-w-6xl px-5 py-10 sm:px-8 lg:px-12 lg:py-14">
+      <h1 className="break-words text-[clamp(2.5rem,5vw,4.75rem)] leading-tight font-semibold tracking-[-.065em]">{project.name}</h1>
+      {project.description && <p className="mt-3 max-w-prose break-words text-muted-ink">{project.description}</p>}
+      <dl className="mt-7 flex flex-wrap gap-x-10 gap-y-3 border-t border-line pt-5 text-sm">
+        <div><dt className="text-muted-ink">Created</dt><dd><time dateTime={project.createdAt}>{date.format(new Date(project.createdAt))}</time></dd></div>
+        <div><dt className="text-muted-ink">Updated</dt><dd><time dateTime={project.updatedAt}>{date.format(new Date(project.updatedAt))}</time></dd></div>
+      </dl>
+      <p className="mt-8 rounded-landing-panel border border-line bg-sheet p-6 text-muted-ink">No sources or requirements yet.</p>
+    </div>
+  )
+}

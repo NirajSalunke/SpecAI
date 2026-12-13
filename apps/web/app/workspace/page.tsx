@@ -1,42 +1,71 @@
-import type { Metadata } from "next"
-import Link from "next/link"
-import { redirect } from "next/navigation"
-import { UserButton } from "@clerk/nextjs"
 import { auth } from "@clerk/nextjs/server"
-import { Layers2 } from "lucide-react"
-import { authUrl, workspacePath } from "@/src/config/auth-routes"
-import { LandingShell, landingWrap, secondaryFeedback } from "../_components/landing-ui"
-import { SiteBrandLink } from "../_components/site-header-controls"
-import { AuthTheme } from "../auth/auth-theme"
-import "../landing.css"
-
-export const metadata: Metadata = { title: "Workspace | SpecAI", robots: { index: false } }
+import { ArrowUpRight, FileText, Folder, FolderPlus } from "lucide-react"
+import Link from "next/link"
+import { CreateProject } from "./create-project"
+import { listProjects } from "./projects-check"
+import { RetryProjects, WorkspaceGreeting } from "./workspace-shell"
 
 export default async function WorkspacePage() {
-  const { userId } = await auth()
-  if (!userId) redirect(authUrl("signin", new URLSearchParams({ redirect_url: workspacePath })))
+  const { orgId, orgRole } = await auth()
+  if (!orgId) return null
+  const result = await listProjects()
+  const admin = orgRole === "org:admin"
 
   return (
-    <LandingShell>
-      <header className="border-b border-line">
-        <div className={landingWrap + " flex h-16 items-center justify-between"}>
-          <SiteBrandLink href="/" current={false}><Layers2 aria-hidden="true" /><span>SpecAI</span></SiteBrandLink>
-          <div className="flex items-center gap-3">
-            <AuthTheme />
-            <UserButton appearance={{ elements: {
-              userButtonTrigger: "size-11 justify-center focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine",
-              userButtonAvatarBox: "size-9",
-            } }} />
-          </div>
+    <div className="mx-auto w-full max-w-6xl px-5 py-10 sm:px-8 lg:px-12 lg:py-14">
+      <div className="pb-9 sm:pb-12">
+        <WorkspaceGreeting />
+        <p className="mt-3 text-base text-muted-ink">Here are the projects in your workspace.</p>
+      </div>
+      <section aria-labelledby="workspace-projects" className="border-t border-line pt-6">
+        <div className="mb-4 flex min-h-11 flex-wrap items-center justify-between gap-3">
+          <h2 id="workspace-projects" className="text-2xl font-semibold tracking-[-.045em]">Projects</h2>
+          {admin && result.kind === "ok" && result.projects.length > 0 && <CreateProject orgId={orgId} />}
         </div>
-      </header>
-      <main className={landingWrap + " py-[clamp(3rem,7vw,6rem)]"}>
-        <h1 className="text-landing-section leading-none font-semibold tracking-[-.065em]">Workspace</h1>
-        <p className="mt-4 text-landing-body text-muted-ink">Project management is coming soon.</p>
-        <Link href="/docs" prefetch={false} className={secondaryFeedback + " mt-5 inline-flex min-h-11 items-center text-pine"}>
-          Read the docs
-        </Link>
-      </main>
-    </LandingShell>
+        {result.kind === "error" ? (
+          <div role="alert" className="grid min-h-48 content-center justify-items-start gap-3 rounded-landing-panel border border-line bg-sheet p-6">
+            <p className="font-semibold">Couldn’t load projects</p>
+            <p className="text-sm text-muted-ink">{result.message}</p>
+            <RetryProjects />
+          </div>
+        ) : result.projects.length === 0 ? (
+          <div className="relative isolate overflow-hidden rounded-landing-panel border border-line bg-sheet motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
+            <div className="flex min-h-[17rem] flex-col items-start justify-center px-6 py-8 sm:px-9 md:relative md:z-10 md:max-w-[65%]">
+              <FolderPlus aria-hidden="true" className="mb-4 size-6 text-pine" />
+              <h3 className="text-[clamp(1.65rem,3vw,2.25rem)] font-semibold tracking-[-.05em]">No projects yet</h3>
+              <p className="mt-2 max-w-[37ch] text-sm leading-relaxed text-muted-ink">
+                {admin ? "Create a project to give your team one place to organize its work." : "A workspace admin can create a project. It will appear here when it’s ready."}
+              </p>
+              {admin && <div className="mt-5"><CreateProject orgId={orgId} label="Create a project" /></div>}
+            </div>
+            <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 hidden w-[39%] place-items-center border-l border-line/55 bg-wash/60 md:grid">
+              <div className="relative h-32 w-36">
+                <div className="absolute top-2 right-2 grid size-20 rotate-12 place-items-center rounded-evidence border border-line bg-paper text-muted-ink">
+                  <FileText className="size-7" strokeWidth={1.3} />
+                </div>
+                <div className="absolute bottom-1 left-2 grid size-24 -rotate-8 place-items-center rounded-evidence border border-line bg-mint text-mint-ink">
+                  <Folder className="size-10" strokeWidth={1.35} />
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <ul className="overflow-hidden rounded-landing-panel border border-line bg-sheet">
+            {result.projects.map(project => (
+              <li key={project.id} className="border-b border-line last:border-b-0">
+                <Link href={`/workspace/${project.id}`} className="group flex min-h-20 min-w-0 items-center gap-4 px-4 py-4 hover:bg-wash focus-visible:-outline-offset-2 motion-safe:transition-colors sm:px-6">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-evidence bg-mint text-mint-ink"><Folder aria-hidden="true" className="size-5" /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block break-words font-semibold">{project.name}</span>
+                    {project.description && <span className="mt-0.5 block truncate text-sm text-muted-ink">{project.description}</span>}
+                  </span>
+                  <ArrowUpRight aria-hidden="true" className="size-4 shrink-0 text-muted-ink group-hover:text-pine" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
   )
 }
