@@ -7,6 +7,7 @@ import {
   connectDatabase, getUserByClerkId, processUserChange, processWorkspaceChange, resolveWorkspace,
 } from "@workspace/db";
 import { createApp } from "../dist/app.js";
+import { parseWorkspaceEvent } from "../dist/clerk-event.js";
 
 // Explicit opt-in. All integration writes use a freshly checked, private run namespace.
 const dbUrl = process.env.AUTH_TEST_DATABASE_URL;
@@ -65,15 +66,40 @@ function workspaceEvents(label = "primary") {
     data: action === "deleted" ? { id: org.id, deleted: true } :
       { ...org, name, updated_at: start + offset },
   });
-  const membership = (action, offset = 0, role = "org:member") => ({
+  const membership = (action, offset = 0, role = "org:member", id = member.id) => ({
     type: "organizationMembership." + action, timestamp: start + offset,
     data: {
-      id: member.id, organization: org, public_user_data: { user_id: member.userId },
+      id, organization: org, public_user_data: { user_id: member.userId },
       role, updated_at: start + offset,
     },
   });
   return { org, member, organization, membership };
 }
+
+test("workspace webhook cleans padded text and rejects blank or malformed identifiers", () => {
+  const fixture = workspaceEvents("normalization");
+  const message = fixture.membership("created", 0, " org:member ");
+  message.data.id = " " + fixture.member.id + " ";
+  message.data.public_user_data.user_id = " " + fixture.member.userId + " ";
+  message.data.organization = { ...fixture.org, id: " " + fixture.org.id + " ",
+    name: "  Example workspace  ", slug: " example ", created_by: " user_test_creator " };
+  const parsed = parseWorkspaceEvent("test_normalization", message);
+  assert.equal(parsed.clerkOrgId, fixture.org.id);
+  assert.equal(parsed.clerkSubjectId, fixture.member.id);
+  assert.equal(parsed.org.name, "Example workspace");
+  assert.equal(parsed.org.slug, "example");
+  assert.equal(parsed.org.createdByClerkUserId, "user_test_creator");
+  assert.equal(parsed.membership.clerkUserId, fixture.member.userId);
+  assert.equal(parsed.membership.role, "member");
+  for (const [data, problem] of [
+    [{ role: " org: " }, /normalized role/],
+    [{ organization: { ...fixture.org, name: "  " } }, /org name/],
+    [{ organization: { ...fixture.org, slug: "not a slug" } }, /org slug/],
+    [{ id: "test bad id" }, /membership ID/],
+  ]) {
+    assert.throws(() => parseWorkspaceEvent("test_validation", { ...message, data: { ...message.data, ...data } }), problem);
+  }
+});
 
 test("signed org and membership events reach the injected workspace repository", async (t) => {
   const received = [];
@@ -100,7 +126,7 @@ test("signed org and membership events reach the injected workspace repository",
   assert.equal(received[5].clerkSubjectId, org.id);
 });
 
-test("workspace sync handles duplicates, ordering, org-first and membership-first deletes", { skip: !dbUrl }, async (t) => {
+test("workspace sync handles duplicates, ordering, terminal deletes and rejoins", { skip: !dbUrl }, async (t) => {
   const connection = connectDatabase(dbUrl);
   t.after(connection.close);
   const { db } = connection;
@@ -151,6 +177,29 @@ test("workspace sync handles duplicates, ordering, org-first and membership-firs
   await send(removed.membership("deleted", 1));
   await send(removed.membership("created"));
   assert.equal(await readMember(removed.member.id), undefined);
+
+  const rejoin = workspaceEvents("rejoin");
+  const second = rejoin.member.id + "_second";
+  const third = rejoin.member.id + "_third";
+  await send(rejoin.membership("created"));
+  await send(rejoin.membership("deleted", 1));
+  await send(rejoin.membership("created", 2, "org:member", second));
+  const thirdDelivery = deliveryId(workspaceRun);
+  await send(rejoin.membership("created", 4, "org:member", third), thirdDelivery);
+  await send(rejoin.membership("created", 4, "org:member", third), thirdDelivery);
+  assert.ok((await readMember(second)).deletedAt);
+  await send(rejoin.membership("deleted", 3, "org:member", second));
+  await send(rejoin.membership("updated", 5, "org:admin"));
+  await send(rejoin.membership("updated", 5, "org:admin", second));
+  await send(rejoin.membership("created", 2, "org:member", second));
+  const active = await sql`select clerk_membership_id as id from public.workspace_memberships
+    where clerk_user_id = ${rejoin.member.userId} and deleted_at is null`;
+  assert.deepEqual(Array.from(active, row => row.id), [third]);
+  assert.equal((await readMember(third)).role, "member");
+  const workspaceReceipts = await sql`select status from public.workspace_webhook_events
+    where starts_with(svix_id, ${"test_" + workspaceRun + "_"})`;
+  assert.equal(workspaceReceipts.length, 22);
+  assert.ok(workspaceReceipts.every(row => row.status === "processed"));
 });
 
 function event(type, id, time, name = "Ada") {

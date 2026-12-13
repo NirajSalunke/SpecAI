@@ -1,7 +1,8 @@
 import postgres from "postgres"
 import { drizzle } from "drizzle-orm/postgres-js"
 
-export * from "./schema.js"
+export { users, webhookEvents, workspaces, workspaceMemberships, workspaceWebhookEvents } from "./schema.js"
+export * from "./changelog.schema.js"
 export * from "./users.repo.js"
 export * from "./workspace.repo.js"
 export * from "./projects.repo.js"

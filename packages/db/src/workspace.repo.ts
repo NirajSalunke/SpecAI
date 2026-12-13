@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from "drizzle-orm"
+import { and, eq, isNull, or, sql } from "drizzle-orm"
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js"
 import { workspaceMemberships, workspaces, workspaceWebhookEvents } from "./workspace.schema.js"
 
@@ -25,7 +25,7 @@ export async function lockWorkspaceOrg(tx: Transaction, clerkOrgId: string) {
 }
 
 async function isDeleted(
-  tx: Transaction,
+  tx: PostgresJsDatabase | Transaction,
   clerkOrgId: string,
   clerkSubjectId: string,
   type: "organization.deleted" | "organizationMembership.deleted",
@@ -59,10 +59,39 @@ export async function upsertMembershipSnapshot(
   tx: Transaction,
   org: OrgSnapshot,
   membership: MembershipSnapshot,
+  replaceActive = false,
 ) {
   if (await isDeleted(tx, org.clerkOrgId, membership.clerkMembershipId, "organizationMembership.deleted")) return
   const workspaceId = await upsertWorkspaceSnapshot(tx, org)
   if (!workspaceId) return
+  const activeForUser = and(
+    eq(workspaceMemberships.workspaceId, workspaceId),
+    eq(workspaceMemberships.clerkUserId, membership.clerkUserId),
+    isNull(workspaceMemberships.deletedAt),
+  )
+  const rows = await tx.select({
+    clerkMembershipId: workspaceMemberships.clerkMembershipId,
+    clerkUserId: workspaceMemberships.clerkUserId,
+    workspaceId: workspaceMemberships.workspaceId,
+    deletedAt: workspaceMemberships.deletedAt,
+    clerkUpdatedAt: workspaceMemberships.clerkUpdatedAt,
+    clerkEventAt: workspaceMemberships.clerkEventAt,
+  }).from(workspaceMemberships).where(or(
+    eq(workspaceMemberships.clerkMembershipId, membership.clerkMembershipId),
+    activeForUser,
+  ))
+  const same = rows.find(row => row.clerkMembershipId === membership.clerkMembershipId)
+  if (same && (same.deletedAt || same.workspaceId !== workspaceId || same.clerkUserId !== membership.clerkUserId)) return
+  const current = rows.find(row => row.clerkMembershipId !== membership.clerkMembershipId)
+  if (current) {
+    const newer = +membership.clerkUpdatedAt > +current.clerkUpdatedAt ||
+      (+membership.clerkUpdatedAt === +current.clerkUpdatedAt && +membership.clerkEventAt > +current.clerkEventAt)
+    // Updates may be delayed across a rejoin. Only a newer create can replace a different ID.
+    if (!replaceActive || !newer) return
+    await tx.update(workspaceMemberships)
+      .set({ deletedAt: membership.clerkEventAt, updatedAt: sql`now()` })
+      .where(and(activeForUser, eq(workspaceMemberships.clerkMembershipId, current.clerkMembershipId)))
+  }
   await tx.insert(workspaceMemberships).values({ ...membership, workspaceId }).onConflictDoUpdate({
     target: workspaceMemberships.clerkMembershipId,
     set: { ...membership, updatedAt: sql`now()` },
@@ -81,7 +110,7 @@ async function applyWorkspaceChange(tx: Transaction, change: WorkspaceChange) {
       break
     case "organizationMembership.created":
     case "organizationMembership.updated":
-      await upsertMembershipSnapshot(tx, change.org, change.membership)
+      await upsertMembershipSnapshot(tx, change.org, change.membership, change.eventType === "organizationMembership.created")
       break
     case "organization.deleted":
       await tx.update(workspaces).set({ deletedAt: change.eventAt, updatedAt: sql`now()` })
@@ -133,20 +162,33 @@ async function activeWorkspace(db: PostgresJsDatabase | Transaction, orgId: stri
   return row?.id
 }
 
+const workspaceFlights = new WeakMap<PostgresJsDatabase, Map<string, Promise<string | undefined>>>()
+
 export async function resolveWorkspace(
   db: PostgresJsDatabase, orgId: string, userId: string,
   lookup: () => Promise<{ org: OrgSnapshot; membership: MembershipSnapshot } | null>,
 ) {
   const existing = await activeWorkspace(db, orgId, userId)
   if (existing) return existing
-  return db.transaction(async tx => {
-    // On a cold miss only: serialize even across Auth replicas; the caller bounds the HTTP lookup.
-    await lockWorkspaceOrg(tx, orgId)
-    const current = await activeWorkspace(tx, orgId, userId)
-    if (current || await isDeleted(tx, orgId, orgId, "organization.deleted")) return current
+  const flights = workspaceFlights.get(db) ?? new Map<string, Promise<string | undefined>>()
+  workspaceFlights.set(db, flights)
+  // The Clerk response is specific to one member. Do not share it with another user in this org.
+  const key = JSON.stringify([orgId, userId])
+  const pending = flights.get(key)
+  if (pending) return pending
+  const hydration = (async () => {
+    // Avoid an upstream lookup for a known tombstone, then check again under the write lock.
+    if (await isDeleted(db, orgId, orgId, "organization.deleted")) return
     const snapshot = await lookup()
     if (!snapshot || snapshot.org.clerkOrgId !== orgId || snapshot.membership.clerkUserId !== userId) return
-    await upsertMembershipSnapshot(tx, snapshot.org, snapshot.membership)
-    return activeWorkspace(tx, orgId, userId)
-  })
+    return db.transaction(async tx => {
+      await lockWorkspaceOrg(tx, orgId)
+      const current = await activeWorkspace(tx, orgId, userId)
+      if (current) return current
+      await upsertMembershipSnapshot(tx, snapshot.org, snapshot.membership)
+      return activeWorkspace(tx, orgId, userId)
+    })
+  })().finally(() => flights.delete(key))
+  flights.set(key, hydration)
+  return hydration
 }

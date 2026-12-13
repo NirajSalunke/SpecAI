@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "workspace_memberships_active_workspace_user" ON "workspace_memberships" USING btree ("workspace_id","clerk_user_id") WHERE "workspace_memberships"."deleted_at" is null;

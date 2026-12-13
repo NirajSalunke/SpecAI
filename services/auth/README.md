@@ -48,11 +48,11 @@ Use keys from the same Clerk instance as the caller.
 
 Core will send its `AUTH_INTERNAL_API_KEY` as the Auth service’s `X-Internal-Key`. The Web-to-Core credential is separate.
 The endpoint accepts `project:read` and `project:create`. Inactive orgs and pending sessions cannot authorize.
-A cold membership lookup has a 3.5-second HTTP timeout and runs under the same transaction lock as the webhook.
+A cold membership lookup has a 3.5-second HTTP timeout and runs before the transaction starts. Concurrent requests for the same org and user share one lookup in each Auth process. After lookup, hydration takes the same org lock as webhooks and rechecks the database before writing.
 On an upstream outage Core receives 503 and can retry.
 
 ## Regression checks
 
 Build the packages, then run `pnpm --filter @specai/auth test`. The DB tests opt in through `AUTH_TEST_DATABASE_URL`. Use the restricted Auth writer login on the explicitly selected development database. Each test checks a fresh UUID namespace before writing and prints that UUID for cleanup. No Clerk dashboard or remote Auth endpoint is involved.
 
-After a successful run the workspace test leaves one soft-deleted workspace (`org_test_<uuid>_primary`), one soft-deleted membership (`test_<uuid>_primary`) and 14 workspace receipts (`test_<uuid>_<number>`). The user test prints a separate UUID and leaves one soft-deleted user (`user_test_<uuid>_primary`) and seven user receipts with its delivery prefix. A failed run may leave a subset. Use exact UUIDs when inspecting or cleaning these fixtures.
+After a successful run the workspace test leaves two workspaces (`org_test_<uuid>_primary` soft-deleted and `org_test_<uuid>_rejoin` active), four memberships with prefix `test_<uuid>_` (`primary`, `rejoin` and `rejoin_second` soft-deleted, `rejoin_third` active), and 22 workspace receipts (`test_<uuid>_<number>`). The user test prints a separate UUID and leaves one soft-deleted user (`user_test_<uuid>_primary`) and seven user receipts with its delivery prefix. A failed run may leave a subset. Use exact UUIDs when inspecting or cleaning these fixtures.

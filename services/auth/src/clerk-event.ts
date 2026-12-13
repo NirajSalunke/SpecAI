@@ -2,29 +2,37 @@ import type { OrgSnapshot, UserChange, WorkspaceChange } from "@workspace/db"
 
 function requiredText(value: unknown, field: string): string {
   if (typeof value !== "string" || !value.trim()) throw new Error("Missing " + field)
-  return value
+  return value.trim()
+}
+
+function identifier(value: unknown, field: string) {
+  const id = requiredText(value, field)
+  if (!/^[\w-]+$/u.test(id)) throw new Error("Invalid " + field)
+  return id
 }
 
 function orgId(value: unknown): string {
-  const id = requiredText(value, "org ID")
-  if (!id.startsWith("org_")) throw new Error("Invalid org ID")
+  const id = identifier(value, "org ID")
+  if (!id.startsWith("org_") || id.length === 4) throw new Error("Invalid org ID")
   return id
 }
 
 export function parseOrg(data: Record<string, unknown>, eventAt: Date): OrgSnapshot {
+  const slug = nullableText(data.slug)?.trim() || null
+  if (slug && /\s/u.test(slug)) throw new Error("Invalid org slug")
   return {
     clerkOrgId: orgId(data.id),
     name: requiredText(data.name, "org name"),
-    slug: nullableText(data.slug),
-    imageUrl: nullableText(data.image_url),
-    createdByClerkUserId: nullableText(data.created_by),
+    slug,
+    imageUrl: nullableText(data.image_url)?.trim() || null,
+    createdByClerkUserId: data.created_by == null ? null : identifier(data.created_by, "creator user ID"),
     clerkUpdatedAt: instant(data.updated_at),
     clerkEventAt: eventAt,
   }
 }
 
 export function normalizeOrgRole(role: string) {
-  return role.replace(/^org:/, "")
+  return role.trim().replace(/^org:/, "").trim()
 }
 
 export function parseWorkspaceEvent(svixId: string, payload: unknown): WorkspaceChange | null {
@@ -47,10 +55,9 @@ export function parseWorkspaceEvent(svixId: string, payload: unknown): Workspace
       if (!isRecord(data) || !isRecord(data.organization)) throw new Error("Missing membership data")
       const eventAt = instant(payload.timestamp)
       const clerkOrgId = orgId(data.organization.id)
-      const clerkSubjectId = requiredText(data.id, "membership ID")
+      const clerkSubjectId = identifier(data.id, "membership ID")
       const delivery = { svixId, clerkOrgId, clerkSubjectId, eventAt }
       if (eventType === "organizationMembership.deleted") return { ...delivery, eventType }
-      if (!isRecord(data.public_user_data)) throw new Error("Missing member data")
       return {
         ...delivery,
         eventType,
@@ -66,8 +73,8 @@ export function parseWorkspaceEvent(svixId: string, payload: unknown): Workspace
 export function parseMember(data: Record<string, unknown>, eventAt: Date) {
   if (!isRecord(data.public_user_data)) throw new Error("Missing member data")
   return {
-    clerkMembershipId: requiredText(data.id, "membership ID"),
-    clerkUserId: requiredText(data.public_user_data.user_id, "member user ID"),
+    clerkMembershipId: identifier(data.id, "membership ID"),
+    clerkUserId: identifier(data.public_user_data.user_id, "member user ID"),
     role: requiredText(normalizeOrgRole(requiredText(data.role, "role")), "normalized role"),
     clerkUpdatedAt: instant(data.updated_at),
     clerkEventAt: eventAt,

@@ -45,18 +45,31 @@ function ProjectForm({ state, submit, pending, close }: {
   const [name, setName] = useState("")
   const [description, setDescription] = useState("")
   const [submitted, setSubmitted] = useState(false)
+  const [nameEdited, setNameEdited] = useState(false)
+  const [descriptionEdited, setDescriptionEdited] = useState(false)
   const errors = submitted && !pending ? state : {}
+  const nameError = nameEdited ? undefined : errors.nameError
+  const descriptionError = descriptionEdited ? undefined : errors.descriptionError
   return (
-    <form action={submit} onSubmit={() => setSubmitted(true)} aria-busy={pending} className="grid gap-4">
-      <AuthField label="Project name" name="name" value={name} onChange={event => setName(event.currentTarget.value)}
-        required disabled={pending} error={errors.nameError} />
+    <form action={submit} onSubmit={() => {
+      setNameEdited(false)
+      setDescriptionEdited(false)
+      setSubmitted(true)
+    }} aria-busy={pending} className="grid gap-4">
+      <AuthField label="Project name" name="name" value={name} onChange={event => {
+        setName(event.currentTarget.value)
+        setNameEdited(true)
+      }} required disabled={pending} error={nameError} />
       <div className="grid gap-1.5">
         <label htmlFor="workspace-project-description" className="text-sm font-medium">Description <span className="text-muted-ink">(optional)</span></label>
         <textarea id="workspace-project-description" name="description" rows={3} value={description}
-          onChange={event => setDescription(event.currentTarget.value)} disabled={pending}
-          aria-invalid={Boolean(errors.descriptionError)} aria-describedby={errors.descriptionError ? "workspace-description-error" : undefined}
+          onChange={event => {
+            setDescription(event.currentTarget.value)
+            setDescriptionEdited(true)
+          }} disabled={pending}
+          aria-invalid={Boolean(descriptionError)} aria-describedby={descriptionError ? "workspace-description-error" : undefined}
           className={authInput + " min-h-24 resize-y py-2"} />
-        {errors.descriptionError && <p id="workspace-description-error" className="text-sm text-red">{errors.descriptionError}</p>}
+        {descriptionError && <p id="workspace-description-error" className="text-sm text-red">{descriptionError}</p>}
       </div>
       {errors.error && <p role="alert" className="text-sm text-red">{errors.error}</p>}
       <DialogFooter className="mt-1">

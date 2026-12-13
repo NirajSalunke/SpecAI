@@ -102,6 +102,12 @@ test("Auth validates exact authorized parties and the PEM before listening", () 
     CLERK_PUBLISHABLE_KEY: settings.publishableKey, CLERK_JWT_KEY: settings.jwtKey.replaceAll("\n", "\\n"),
     CLERK_AUTHORIZED_PARTIES: party + ",http://localhost:3000" }
   assert.equal(readEnv(env).authorizedParties.length, 2)
+  for (const value of [undefined, "", " , , "]) {
+    assert.throws(() => readEnv({ ...env, CLERK_AUTHORIZED_PARTIES: value }), /CLERK_AUTHORIZED_PARTIES is required/)
+  }
+  assert.deepEqual(readEnv({ ...env, CLERK_AUTHORIZED_PARTIES: ` ${party}, ,http://localhost:3000, ` }).authorizedParties,
+    [party, "http://localhost:3000"])
+  assert.throws(() => readEnv({ ...env, CLERK_AUTHORIZED_PARTIES: party + ",https://*.example.test" }), /CLERK_AUTHORIZED_PARTIES entry 2/)
   for (const value of ["", "*", "https://*.example.test", party + "/path", "http://public.test"]) {
     assert.throws(() => readEnv({ ...env, CLERK_AUTHORIZED_PARTIES: value }), /CLERK_AUTHORIZED_PARTIES/)
   }

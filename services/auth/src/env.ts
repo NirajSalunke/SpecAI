@@ -41,7 +41,11 @@ export function readEnv(env: NodeJS.ProcessEnv) {
   const authorizedParties = (env.CLERK_AUTHORIZED_PARTIES ?? "")
     .split(",")
     .map((value) => value.trim())
-  for (const value of authorizedParties) {
+    .filter(Boolean)
+  if (!authorizedParties.length) {
+    throw new Error("CLERK_AUTHORIZED_PARTIES is required and must contain at least one exact web origin")
+  }
+  for (const [index, value] of authorizedParties.entries()) {
     const origin = URL.canParse(value) ? new URL(value) : null
     if (
       !origin ||
@@ -54,7 +58,7 @@ export function readEnv(env: NodeJS.ProcessEnv) {
       )
     ) {
       throw new Error(
-        "CLERK_AUTHORIZED_PARTIES requires comma-separated exact web origins"
+        `CLERK_AUTHORIZED_PARTIES entry ${index + 1} must be an exact web origin without wildcards`
       )
     }
   }

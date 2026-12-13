@@ -1,0 +1,1 @@
+ALTER POLICY "core_project_access" ON "projects" TO specai_core_writer USING (workspace_id = (SELECT NULLIF(current_setting('app.workspace_id', true), '')::uuid)) WITH CHECK (workspace_id = (SELECT NULLIF(current_setting('app.workspace_id', true), '')::uuid));

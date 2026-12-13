@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, index, pgPolicy, pgRole, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { check, index, pgPolicy, pgRole, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 const authWriter = pgRole("specai_auth_writer").existing();
 const coreWriter = pgRole("specai_core_writer").existing();
@@ -44,8 +44,13 @@ export const workspaceMemberships = pgTable("workspace_memberships", {
   deletedAt: instant("deleted_at"),
 }, (membership) => [
   index("workspace_memberships_workspace_user").on(membership.workspaceId, membership.clerkUserId),
+  uniqueIndex("workspace_memberships_active_workspace_user")
+    .on(membership.workspaceId, membership.clerkUserId)
+    .where(sql`${membership.deletedAt} is null`),
   authAccess("auth_workspace_membership_access"),
 ]).enableRLS();
+
+const projectScope = sql`workspace_id = (SELECT NULLIF(current_setting('app.workspace_id', true), '')::uuid)`
 
 export const projects = pgTable("projects", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -62,7 +67,7 @@ export const projects = pgTable("projects", {
   index("projects_workspace_created").on(project.workspaceId, project.createdAt)
     .where(sql`${project.archivedAt} is null`),
   pgPolicy("core_project_access", {
-    to: coreWriter, for: "all", using: sql`true`, withCheck: sql`true`,
+    to: coreWriter, for: "all", using: projectScope, withCheck: projectScope,
   }),
 ]).enableRLS();
 
