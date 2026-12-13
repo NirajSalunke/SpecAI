@@ -56,8 +56,8 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
 export function WorkspaceGreeting() {
   const { isLoaded, user } = useUser()
   const name = user?.firstName?.trim() || user?.fullName?.trim().split(/\s+/)[0] || user?.username?.trim()
-  return isLoaded ? <h1 className="break-words text-[clamp(2.5rem,5vw,4.75rem)] leading-none font-semibold tracking-[-.065em]">{name ? `Hi, ${name}` : "Welcome"}</h1>
-    : <Skeleton className="h-[clamp(2.5rem,5vw,4.75rem)] w-52 max-w-full rounded-evidence motion-reduce:animate-none" />
+  return isLoaded ? <h1 className="break-words text-[clamp(2rem,3vw,3rem)] leading-none font-semibold tracking-[-.065em]">{name ? `Hi, ${name}` : "Welcome"}</h1>
+    : <Skeleton className="h-[clamp(2rem,3vw,3rem)] w-52 max-w-full rounded-evidence motion-reduce:animate-none" />
 }
 
 export function RetryProjects() {

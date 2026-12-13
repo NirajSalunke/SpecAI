@@ -29,8 +29,8 @@ export function NavProjects() {
           return (
             <SidebarMenuItem key={item.id}>
               <SidebarMenuButton isActive={path === url}
-                render={<Link href={url} aria-current={path === url ? "page" : undefined} onNavigate={() => setOpenMobile(false)} />}>
-                <FolderIcon aria-hidden="true" /><span>{item.name}</span><LinkPending />
+                render={<Link title={item.name} href={url} aria-current={path === url ? "page" : undefined} onNavigate={() => setOpenMobile(false)} />}>
+                <FolderIcon aria-hidden="true" /><span className="min-w-0 truncate">{item.name}</span><LinkPending />
               </SidebarMenuButton>
             </SidebarMenuItem>
           )
