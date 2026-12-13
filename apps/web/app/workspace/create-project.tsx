@@ -3,30 +3,34 @@
 import { LoaderCircle, Plus } from "lucide-react"
 import { useActionState, useState } from "react"
 import { Button } from "@workspace/ui/components/button"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@workspace/ui/components/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@workspace/ui/components/dialog"
 import { AuthField } from "../auth/auth-field"
 import { authInput } from "../auth/auth-styles"
 import { createProject, type CreateProjectState } from "./project-actions"
+import { useWorkspace } from "./workspace-provider"
 
-export function CreateProject({ orgId, label = "New project" }: { orgId: string; label?: string }) {
-  const [open, setOpen] = useState(false)
-  const [formKey, setFormKey] = useState(0)
+export function CreateProject({ label = "New project" }: { orgId: string; label?: string }) {
+  const setDialog = useWorkspace(state => state.setDialog)
+  return <Button onClick={() => setDialog("project")} className="min-h-11 rounded-evidence px-4 text-sm font-semibold"><Plus aria-hidden="true" />{label}</Button>
+}
+
+export function ProjectDialog() {
+  const workspace = useWorkspace(state => state.workspace)
+  const open = useWorkspace(state => state.dialog === "project")
+  const setDialog = useWorkspace(state => state.setDialog)
+  return workspace.role === "Admin" && open ? <ActiveProjectDialog orgId={workspace.id} close={() => setDialog(null)} /> : null
+}
+
+function ActiveProjectDialog({ orgId, close }: { orgId: string; close: () => void }) {
   const [state, submit, pending] = useActionState<CreateProjectState, FormData>(createProject.bind(null, orgId), {})
   return (
-    <Dialog open={open} onOpenChange={next => {
-      if (!next && pending) return
-      setOpen(next)
-      if (next) setFormKey(current => current + 1)
-    }}>
-      <DialogTrigger render={<Button className="min-h-11 rounded-evidence px-4 text-sm font-semibold" />}>
-        <Plus aria-hidden="true" />{label}
-      </DialogTrigger>
-      <DialogContent showCloseButton={!pending} className="rounded-landing-panel border border-line p-6 text-base ring-0 motion-reduce:animate-none sm:max-w-md">
+    <Dialog open onOpenChange={next => { if (!next && !pending) close() }}>
+      <DialogContent data-workspace-popup showCloseButton={!pending} className="p-6 text-base motion-reduce:animate-none sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="text-xl font-semibold">Create a project</DialogTitle>
           <DialogDescription className="text-sm">Name the project so your workspace members can find it.</DialogDescription>
         </DialogHeader>
-        <ProjectForm key={formKey} state={state} submit={submit} pending={pending} close={() => setOpen(false)} />
+        <ProjectForm state={state} submit={submit} pending={pending} close={close} />
       </DialogContent>
     </Dialog>
   )

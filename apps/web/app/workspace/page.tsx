@@ -1,3 +1,4 @@
+import { roleLabel } from "@/src/stores/workspace-ui-store"
 import { auth } from "@clerk/nextjs/server"
 import { ArrowUpRight, FileText, Folder, FolderPlus } from "lucide-react"
 import Link from "next/link"
@@ -9,7 +10,7 @@ export default async function WorkspacePage() {
   const { orgId, orgRole } = await auth()
   if (!orgId) return null
   const result = await listProjects()
-  const admin = orgRole === "org:admin"
+  const admin = roleLabel(orgRole) === "Admin"
 
   return (
     <div className="mx-auto w-full max-w-6xl px-5 py-10 sm:px-8 lg:px-12 lg:py-14">
@@ -17,19 +18,19 @@ export default async function WorkspacePage() {
         <WorkspaceGreeting />
         <p className="mt-3 text-base text-muted-ink">Here are the projects in your workspace.</p>
       </div>
-      <section aria-labelledby="workspace-projects" className="border-t border-line pt-6">
+      <section aria-labelledby="workspace-projects" className="border-t border-border pt-6">
         <div className="mb-4 flex min-h-11 flex-wrap items-center justify-between gap-3">
           <h2 id="workspace-projects" className="text-2xl font-semibold tracking-[-.045em]">Projects</h2>
           {admin && result.kind === "ok" && result.projects.length > 0 && <CreateProject orgId={orgId} />}
         </div>
         {result.kind === "error" ? (
-          <div role="alert" className="grid min-h-48 content-center justify-items-start gap-3 rounded-landing-panel border border-line bg-sheet p-6">
+          <div role="alert" className="grid min-h-48 content-center justify-items-start gap-3 rounded-landing-panel border border-border bg-sheet p-6">
             <p className="font-semibold">Couldn’t load projects</p>
             <p className="text-sm text-muted-ink">{result.message}</p>
             <RetryProjects />
           </div>
         ) : result.projects.length === 0 ? (
-          <div className="relative isolate overflow-hidden rounded-landing-panel border border-line bg-sheet motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
+          <div className="relative isolate overflow-hidden rounded-landing-panel border border-border bg-sheet motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
             <div className="flex min-h-[17rem] flex-col items-start justify-center px-6 py-8 sm:px-9 md:relative md:z-10 md:max-w-[65%]">
               <FolderPlus aria-hidden="true" className="mb-4 size-6 text-pine" />
               <h3 className="text-[clamp(1.65rem,3vw,2.25rem)] font-semibold tracking-[-.05em]">No projects yet</h3>
@@ -38,21 +39,21 @@ export default async function WorkspacePage() {
               </p>
               {admin && <div className="mt-5"><CreateProject orgId={orgId} label="Create a project" /></div>}
             </div>
-            <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 hidden w-[39%] place-items-center border-l border-line/55 bg-wash/60 md:grid">
+            <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 hidden w-[39%] place-items-center border-l border-border/55 bg-wash/60 md:grid">
               <div className="relative h-32 w-36">
-                <div className="absolute top-2 right-2 grid size-20 rotate-12 place-items-center rounded-evidence border border-line bg-paper text-muted-ink">
+                <div className="absolute top-2 right-2 grid size-20 rotate-12 place-items-center rounded-evidence border border-border bg-paper text-muted-ink">
                   <FileText className="size-7" strokeWidth={1.3} />
                 </div>
-                <div className="absolute bottom-1 left-2 grid size-24 -rotate-8 place-items-center rounded-evidence border border-line bg-mint text-mint-ink">
+                <div className="absolute bottom-1 left-2 grid size-24 -rotate-8 place-items-center rounded-evidence border border-border bg-mint text-mint-ink">
                   <Folder className="size-10" strokeWidth={1.35} />
                 </div>
               </div>
             </div>
           </div>
         ) : (
-          <ul className="overflow-hidden rounded-landing-panel border border-line bg-sheet">
+          <ul className="overflow-hidden rounded-landing-panel border border-border bg-sheet">
             {result.projects.map(project => (
-              <li key={project.id} className="border-b border-line last:border-b-0">
+              <li key={project.id} className="border-b border-border last:border-b-0">
                 <Link href={`/workspace/${project.id}`} className="group flex min-h-20 min-w-0 items-center gap-4 px-4 py-4 hover:bg-wash focus-visible:-outline-offset-2 motion-safe:transition-colors sm:px-6">
                   <span className="grid size-10 shrink-0 place-items-center rounded-evidence bg-mint text-mint-ink"><Folder aria-hidden="true" className="size-5" /></span>
                   <span className="min-w-0 flex-1">

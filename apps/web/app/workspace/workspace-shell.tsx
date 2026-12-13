@@ -5,40 +5,48 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import type { ReactNode } from "react"
 import { AppSidebar } from "@/components/app-sidebar"
-import { useWorkspaceUi } from "@/src/stores/workspace-ui-store"
+import { workspaceRoute } from "@/src/stores/workspace-ui-store"
+import { useWorkspace } from "./workspace-provider"
+import { ProjectDialog } from "./create-project"
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@workspace/ui/components/breadcrumb"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@workspace/ui/components/sidebar"
+import { Separator } from "@workspace/ui/components/separator"
 import { Skeleton } from "@workspace/ui/components/skeleton"
 import { TooltipProvider } from "@workspace/ui/components/tooltip"
 import { AuthTheme } from "../auth/auth-theme"
 
-export function WorkspaceShell({ children, recent }: { children: ReactNode; recent: ReactNode }) {
-  const path = usePathname()
-  const open = useWorkspaceUi(state => state.sidebarOpen)
-  const setOpen = useWorkspaceUi(state => state.setSidebarOpen)
+export function WorkspaceShell({ children }: { children: ReactNode }) {
+  const route = workspaceRoute(usePathname())
+  const id = route.section === "projects" ? route.projectId : undefined
+  const projectName = useWorkspace(state => state.projects.find(project => project.id === id)?.name)
+  const open = useWorkspace(state => state.sidebarOpen)
+  const setOpen = useWorkspace(state => state.setSidebarOpen)
   return (
     <TooltipProvider>
       <SidebarProvider open={open} onOpenChange={setOpen}>
-        <AppSidebar recent={recent} />
+        <AppSidebar />
         <SidebarInset className="min-w-0 bg-paper">
-          <header className="sticky top-0 z-10 flex h-16 shrink-0 items-center gap-3 border-b border-line bg-paper px-4 sm:px-7">
+          <header className="sticky top-0 z-10 flex h-16 shrink-0 items-center gap-3 border-b border-border bg-paper px-4 sm:px-7">
+            <span data-workspace-progress aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
             <SidebarTrigger className="size-11 rounded-evidence" />
+            <Separator orientation="vertical" className="mr-2 data-vertical:h-4 data-vertical:self-auto" />
             <Breadcrumb className="min-w-0">
               <BreadcrumbList className="flex-nowrap text-sm">
-                {path === "/workspace" ? (
-                  <BreadcrumbItem><BreadcrumbPage>Projects</BreadcrumbPage></BreadcrumbItem>
-                ) : (
+                {id ? (
                   <>
-                    <BreadcrumbItem><BreadcrumbLink render={<Link href="/workspace" />}>Workspace</BreadcrumbLink></BreadcrumbItem>
+                    <BreadcrumbItem><BreadcrumbLink render={<Link href="/workspace" />}>Projects</BreadcrumbLink></BreadcrumbItem>
                     <BreadcrumbSeparator />
-                    <BreadcrumbItem><BreadcrumbPage>{path === "/workspace/settings" ? "Settings" : "Project details"}</BreadcrumbPage></BreadcrumbItem>
+                    <BreadcrumbItem className="min-w-0"><BreadcrumbPage className="truncate">{projectName ?? "Project"}</BreadcrumbPage></BreadcrumbItem>
                   </>
+                ) : (
+                  <BreadcrumbItem><BreadcrumbPage>{route.section === "settings" ? "Settings" : route.section === "account" ? "Account" : "Projects"}</BreadcrumbPage></BreadcrumbItem>
                 )}
               </BreadcrumbList>
             </Breadcrumb>
             <div className="ml-auto"><AuthTheme /></div>
           </header>
           {children}
+          <ProjectDialog />
         </SidebarInset>
       </SidebarProvider>
     </TooltipProvider>

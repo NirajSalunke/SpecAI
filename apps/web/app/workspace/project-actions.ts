@@ -3,6 +3,7 @@
 import { auth } from "@clerk/nextjs/server"
 import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
+import { roleLabel } from "@/src/stores/workspace-ui-store"
 import { saveProject } from "./projects-check"
 
 export type CreateProjectState = { error?: string; nameError?: string; descriptionError?: string }
@@ -12,7 +13,7 @@ export async function createProject(orgId: string, _previous: CreateProjectState
   if (!session.userId || !session.orgId || session.orgId !== orgId) {
     return { error: "Your active workspace changed. Refresh before creating a project." }
   }
-  if (session.orgRole !== "org:admin") return { error: "Only workspace admins can create projects." }
+  if (roleLabel(session.orgRole) !== "Admin") return { error: "Only workspace admins can create projects." }
 
   const normalize = (value: FormDataEntryValue | null) =>
     typeof value === "string" ? value.trim().replace(/\s+/gu, " ") : ""
