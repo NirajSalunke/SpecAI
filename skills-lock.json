@@ -35,6 +35,20 @@
       "source": "anthropics/skills",
       "sourceType": "github"
     },
+    "chrome-extensions": {
+      "commit": "583b65a74d801452949eee62242c1e432b804b1e",
+      "computedHash": "802ef1e0135ebd69e0eec533914754ba8ed0f080af86e55400de6e7fb22e6bae",
+      "skillPath": "skills/chrome-extensions/SKILL.md",
+      "source": "GoogleChrome/modern-web-guidance",
+      "sourceType": "github"
+    },
+    "clerk-chrome-extension-patterns": {
+      "commit": "f25dff657c833aba94556b4b117272c1975e04f5",
+      "computedHash": "73b414b2d765fb2c4734e399d5bed33792b80e001da22e2787a694200f7ee0f9",
+      "skillPath": "skills/clerk-chrome-extension-patterns/SKILL.md",
+      "source": "clerk/skills",
+      "sourceType": "github"
+    },
     "design-motion-principles": {
       "commit": "4a9ca879f24a361f4dca4174fe2da0f67b5ddee3",
       "computedHash": "afbcdb7fd0afa5cd5aaa43e4766e7326067f2ee45901e35aef912243259d0735",
