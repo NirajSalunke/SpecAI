@@ -7,7 +7,8 @@ import type { ReactNode } from "react"
 import { AppSidebar } from "@/components/app-sidebar"
 import { workspaceRoute } from "@/src/stores/workspace-ui-store"
 import { useWorkspace } from "./workspace-provider"
-import { ProjectDialog } from "./create-project"
+import { WorkspaceDrawer } from "./create-workspace"
+import { ProjectDrawer } from "./create-project"
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@workspace/ui/components/breadcrumb"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@workspace/ui/components/sidebar"
 import { Separator } from "@workspace/ui/components/separator"
@@ -28,7 +29,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
         <SidebarInset className="min-w-0 bg-paper">
           <header className="sticky top-0 z-10 flex h-16 shrink-0 items-center gap-3 border-b border-border bg-paper px-4 sm:px-7">
             <span data-workspace-progress aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
-            <SidebarTrigger className="size-11 rounded-evidence" />
+            <SidebarTrigger data-workspace-sidebar-trigger className="size-11 rounded-evidence" />
             <Separator orientation="vertical" className="mr-2 data-vertical:h-4 data-vertical:self-auto" />
             <Breadcrumb className="min-w-0">
               <BreadcrumbList className="flex-nowrap text-sm">
@@ -46,7 +47,8 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             <div className="ml-auto"><AuthTheme /></div>
           </header>
           {children}
-          <ProjectDialog />
+          <ProjectDrawer />
+          <WorkspaceDrawer />
         </SidebarInset>
       </SidebarProvider>
     </TooltipProvider>

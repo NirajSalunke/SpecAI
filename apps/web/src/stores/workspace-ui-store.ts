@@ -16,23 +16,34 @@ export type WorkspaceSeed = {
   workspace: { id: string; name: string; imageUrl: string | null; role: ReturnType<typeof roleLabel> }
   projects: Project[]
 }
-type Dialog = "workspace" | "project" | null
+type Drawer = "workspace" | "project" | null
 
 export function createWorkspaceStore(seed: WorkspaceSeed) {
   return createStore<WorkspaceSeed & {
     sidebarOpen: boolean
-    dialog: Dialog
+    drawer: Drawer
     setSidebarOpen: (open: boolean) => void
-    setDialog: (dialog: Dialog) => void
+    drawerOpener: HTMLElement | null
+    focusProjectId: string | null
+    setFocusProjectId: (id: string | null) => void
+    setDrawer: (drawer: Drawer, opener?: HTMLElement | null) => void
     reseed: (next: WorkspaceSeed) => void
     upsertProject: (project: Project) => void
-  }>()((set) => ({
+  }>()((set, get) => ({
     ...seed,
     sidebarOpen: true,
-    dialog: null,
+    drawer: null,
     setSidebarOpen: (sidebarOpen) => set({ sidebarOpen }),
-    setDialog: (dialog) => set({ dialog }),
-    reseed: (next) => set(state => ({ ...next, dialog: state.workspace.id === next.workspace.id ? state.dialog : null })),
+    drawerOpener: null,
+    focusProjectId: null,
+    setFocusProjectId: (focusProjectId) => set({ focusProjectId }),
+    setDrawer: (drawer, opener = null) => {
+      if (drawer === "project" && get().workspace.role !== "Admin") return
+      set(drawer ? { drawer, drawerOpener: opener } : { drawer })
+    },
+    reseed: (next) => set(state => ({ ...next,
+      ...(state.workspace.id !== next.workspace.id ? { drawerOpener: null, focusProjectId: null } : {}),
+      drawer: state.workspace.id === next.workspace.id && (state.drawer !== "project" || next.workspace.role === "Admin") ? state.drawer : null })),
     upsertProject: (project) => set(state => ({
       projects: [...state.projects.filter(item => item.id !== project.id), project],
     })),

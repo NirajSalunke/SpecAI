@@ -2,6 +2,7 @@ import { roleLabel } from "@/src/stores/workspace-ui-store"
 import { auth } from "@clerk/nextjs/server"
 import { ArrowUpRight, FileText, Folder, FolderPlus } from "lucide-react"
 import Link from "next/link"
+import { WorkspaceProjectsHeading } from "./workspace-transition"
 import { CreateProject } from "./create-project"
 import { listProjects } from "./projects-check"
 import { RetryProjects, WorkspaceGreeting } from "./workspace-shell"
@@ -20,7 +21,7 @@ export default async function WorkspacePage() {
       </div>
       <section aria-labelledby="workspace-projects" className="border-t border-border pt-4">
         <div className="mb-4 flex min-h-11 flex-wrap items-center justify-between gap-3">
-          <h2 id="workspace-projects" className="text-2xl font-semibold tracking-[-.045em]">Projects</h2>
+          <WorkspaceProjectsHeading key={crypto.randomUUID()} orgId={orgId} failed={result.kind === "error"} />
           {admin && result.kind === "ok" && result.projects.length > 0 && <CreateProject orgId={orgId} />}
         </div>
         {result.kind === "error" ? (

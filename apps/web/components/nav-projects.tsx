@@ -11,17 +11,18 @@ import { SidebarGroup, SidebarGroupAction, SidebarGroupLabel, SidebarMenu, Sideb
 export function NavProjects() {
   const projects = useWorkspace(state => state.projects)
   const admin = useWorkspace(state => state.workspace.role === "Admin")
-  const setDialog = useWorkspace(state => state.setDialog)
+  const setDrawer = useWorkspace(state => state.setDrawer)
   const path = usePathname()
-  const { setOpenMobile } = useSidebar()
+  const { isMobile, setOpenMobile } = useSidebar()
   const recent = useMemo(() => [...projects].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)).slice(0, 5), [projects])
   if (!recent.length) return null
   return (
     <SidebarGroup className="group-data-[collapsible=icon]:hidden">
       <SidebarGroupLabel>Recent projects</SidebarGroupLabel>
-      {admin && <SidebarGroupAction aria-label="New project" title="New project" onClick={() => {
+      {admin && <SidebarGroupAction aria-label="New project" title="New project" onClick={event => {
+        const opener = isMobile ? document.querySelector<HTMLElement>("[data-workspace-sidebar-trigger]") : event.currentTarget
         setOpenMobile(false)
-        setDialog("project")
+        setDrawer("project", opener)
       }}><PlusIcon aria-hidden="true" /></SidebarGroupAction>}
       <SidebarMenu>
         {recent.map(item => {

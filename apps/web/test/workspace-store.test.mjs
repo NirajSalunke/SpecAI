@@ -9,16 +9,30 @@ test("seeds a fresh store per mount and replaces server data on refresh", () => 
   const a = createWorkspaceStore(seed("org_a", [project]))
   const b = createWorkspaceStore(seed("org_b"))
   assert.deepEqual(a.getState().projects, [project])
-  a.getState().setDialog("project")
+  a.getState().setDrawer("project")
   a.getState().setSidebarOpen(false)
   assert.deepEqual(b.getState().projects, [])
-  assert.equal(b.getState().dialog, null)
+  assert.equal(b.getState().drawer, null)
   assert.equal(b.getState().sidebarOpen, true)
   a.getState().reseed(seed("org_a", []))
+  assert.equal(a.getState().drawer, "project")
   assert.deepEqual(a.getState().projects, [])
   assert.equal(a.getState().sidebarOpen, false)
   a.getState().reseed(seed("org_c"))
-  assert.equal(a.getState().dialog, null)
+  assert.equal(a.getState().drawer, null)
+})
+
+test("only admins can open and retain the project drawer", () => {
+  const initial = seed("org_a")
+  const member = { ...initial, workspace: { ...initial.workspace, role: "Member" } }
+  const store = createWorkspaceStore(initial)
+  store.getState().setDrawer("project")
+  store.getState().reseed(member)
+  assert.equal(store.getState().drawer, null)
+  store.getState().setDrawer("project")
+  assert.equal(store.getState().drawer, null)
+  store.getState().setDrawer("workspace")
+  assert.equal(store.getState().drawer, "workspace")
 })
 
 test("upsert replaces an existing project id and inserts a new one", () => {
