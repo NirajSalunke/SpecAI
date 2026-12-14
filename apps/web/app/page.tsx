@@ -23,9 +23,29 @@ import "./landing.css"
 const closingLink = secondaryFeedback + " inline-flex min-h-11 items-center underline underline-offset-[.22em]"
 const closingButton = cn(buttonVariants(), pineButton, "bg-landing-action! text-landing-action-ink! hover:bg-[color-mix(in_srgb,var(--landing-closing-action)_92%,var(--landing-closing-foreground))]! active:bg-[color-mix(in_srgb,var(--landing-closing-action)_85%,var(--landing-closing-foreground))]!")
 
+const title = "SpecAI"
+const description =
+  "Bring project conversations, tickets, and documents together for cited team answers and reviewed requirements."
+const previewImage = "/og-image.png"
+
 export const metadata: Metadata = {
-  description:
-    "Bring project conversations, tickets, and documents together for cited team answers and reviewed requirements.",
+  metadataBase: new URL("https://spec-ai.runs-on.dev"),
+  title,
+  description,
+  openGraph: {
+    title,
+    description,
+    url: "/",
+    siteName: "SpecAI",
+    type: "website",
+    images: [{ url: previewImage, width: 1200, height: 630 }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title,
+    description,
+    images: [previewImage],
+  },
 }
 export default function Page() {
   const year = new Date().getFullYear()
