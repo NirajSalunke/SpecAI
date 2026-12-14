@@ -11,6 +11,7 @@ import { AuthTheme } from "../auth/auth-theme"
 import { WorkspacePicker } from "../auth/workspace-picker"
 import { listProjects } from "./projects-check"
 import { WorkspaceShell } from "./workspace-shell"
+import { WorkspaceTransition } from "./workspace-transition"
 import { WorkspaceProvider } from "./workspace-provider"
 import { roleLabel, type WorkspaceSeed } from "@/src/stores/workspace-ui-store"
 import "../landing.css"
@@ -18,7 +19,11 @@ import "./workspace.css"
 
 export const metadata: Metadata = { title: "Workspace | SpecAI", robots: { index: false } }
 
-export default async function WorkspaceLayout({ children }: { children: ReactNode }) {
+export default function WorkspaceLayout({ children }: { children: ReactNode }) {
+  return <WorkspaceTransition><WorkspaceContent>{children}</WorkspaceContent></WorkspaceTransition>
+}
+
+async function WorkspaceContent({ children }: { children: ReactNode }) {
   const session = await auth().catch(() => null)
   if (!session) {
     return <LandingShell><main className={landingWrap + " py-12"}><p role="alert">Couldn’t verify your session. Refresh to try again.</p></main></LandingShell>

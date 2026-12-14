@@ -1,6 +1,7 @@
 import { auth } from "@clerk/nextjs/server"
 import { notFound } from "next/navigation"
 import { getProject } from "../projects-check"
+import { ProjectHeading } from "./project-heading"
 import { RetryProjects } from "../workspace-shell"
 
 const date = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" })
@@ -18,7 +19,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ projec
   const project = result.project
   return (
     <div className="mx-auto w-full max-w-6xl px-5 py-10 sm:px-8 lg:px-12 lg:py-14">
-      <h1 className="break-words text-[clamp(2.5rem,5vw,4.75rem)] leading-tight font-semibold tracking-[-.065em]">{project.name}</h1>
+      <ProjectHeading projectId={project.id} name={project.name} />
       {project.description && <p className="mt-3 max-w-prose break-words text-muted-ink">{project.description}</p>}
       <dl className="mt-7 flex flex-wrap gap-x-10 gap-y-3 border-t border-border pt-5 text-sm">
         <div><dt className="text-muted-ink">Created</dt><dd><time dateTime={project.createdAt}>{date.format(new Date(project.createdAt))}</time></dd></div>
