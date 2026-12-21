@@ -141,6 +141,8 @@ export async function processWorkspaceChange(db: PostgresJsDatabase, change: Wor
           setWhere: eq(workspaceWebhookEvents.status, "failed"),
         }).returning({ id: workspaceWebhookEvents.svixId })
       if (!claim) return
+      await tx.execute(sql`select set_config('app.alias_source', 'clerk_webhook', true),
+        set_config('app.alias_source_id', ${svixId}, true)`)
       await applyWorkspaceChange(tx, change)
       await tx.update(workspaceWebhookEvents).set({ status: "processed", processedAt: sql`now()` })
         .where(eq(workspaceWebhookEvents.svixId, svixId))
@@ -185,6 +187,8 @@ export async function resolveWorkspace(
       await lockWorkspaceOrg(tx, orgId)
       const current = await activeWorkspace(tx, orgId, userId)
       if (current) return current
+      await tx.execute(sql`select set_config('app.alias_source', 'clerk_snapshot', true),
+        set_config('app.alias_source_id', ${orgId + ":" + snapshot.org.clerkUpdatedAt.toISOString()}, true)`)
       await upsertMembershipSnapshot(tx, snapshot.org, snapshot.membership)
       return activeWorkspace(tx, orgId, userId)
     })

@@ -85,6 +85,13 @@ test("authorization through the internal guard and real offline Clerk verifier",
   assert.equal(logs.at(-1).status, 503)
   const output = JSON.stringify(logs)
   assert.doesNotMatch(output, /user_test_actor|org_test_actor|org_other|private lookup data/)
+
+  outage = false
+  mirror.id = workspaceId
+  for (const action of ["project:rename", "project:archive"]) {
+    assert.equal((await post(member, action)).status, 403)
+    assert.equal((await post(admin, action)).status, 200)
+  }
   assert.equal(output.includes(admin) || output.includes(key), false)
 })
 

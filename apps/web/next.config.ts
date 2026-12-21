@@ -12,22 +12,6 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: monorepoRoot,
   },
-  async rewrites() {
-    return [
-      {
-        source: "/docs",
-        destination: "https://spec-ai.mintlify.site/docs",
-      },
-      {
-        source: "/docs/:path*",
-        destination: "https://spec-ai.mintlify.site/docs/:path*",
-      },
-      {
-        source: "/images/:path*",
-        destination: "https://spec-ai.mintlify.site/images/:path*",
-      },
-    ]
-  },
 }
 
 export default nextConfig

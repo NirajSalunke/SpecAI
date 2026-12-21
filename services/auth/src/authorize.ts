@@ -121,7 +121,7 @@ export function authorizeHandler(
     // Only the verified token grants permissions. The mirrored role may be stale in either direction.
     const allowed =
       (action === "project:read" && (role === "member" || role === "admin")) ||
-      (action === "project:create" && role === "admin")
+      (role === "admin" && (action === "project:create" || action === "project:rename" || action === "project:archive"))
     if (!allowed) {
       log?.annotate({ outcome: "denied", reason: "forbidden" })
       res.status(403).json({ code: "forbidden" })

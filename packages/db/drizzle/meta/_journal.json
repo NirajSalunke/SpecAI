@@ -36,6 +36,20 @@
       "when": 1797161953806,
       "tag": "0004_project_workspace_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797869212549,
+      "tag": "0005_email_ingestion",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797872427927,
+      "tag": "0006_project_email_lifecycle",
+      "breakpoints": true
     }
   ]
 }

@@ -110,6 +110,51 @@ test("projects forward actions, validate input and enforce the authorized worksp
   assert.doesNotMatch(JSON.stringify(logs), /Private database text|Example text|Release plan|user_test|user_other/)
 })
 
+test("project lifecycle routes use admin actions and the verified tenant and actor", async t => {
+  const workspaceId = randomUUID()
+  const projectId = randomUUID()
+  const calls = []
+  const repo = {
+    rename: async (...args) => {
+      calls.push(args)
+      if (args[1] !== projectId) return undefined
+      return { id: projectId, name: args[3], emailAddress: "renamed.workspace.code@ingest.spec-ai.runs-on.dev" }
+    },
+    archive: async (...args) => {
+      calls.push(args)
+      return args[1] === projectId
+    },
+  }
+  const actions = []
+  const { logger } = capture()
+  const authorize = async (bearer, action) => {
+    actions.push(action)
+    if (bearer === "Bearer member") return { status: 403, code: "forbidden" }
+    return { status: 200, actor: { workspaceId, clerkUserId: "user_admin" } }
+  }
+  const origin = await listen(t, createApp(key, undefined, undefined, createProjectsRouter(repo, authorize), logger))
+  const requestId = randomUUID()
+  const request = (method, path, token, body) => fetch(origin + "/projects/" + path, {
+    method,
+    headers: { "x-internal-key": key, authorization: "Bearer " + token, "x-request-id": requestId,
+      "content-type": "application/json" },
+    body: body && JSON.stringify(body),
+  })
+
+  assert.equal((await request("PATCH", projectId, "member", { name: "Denied" })).status, 403)
+  assert.equal((await request("POST", projectId + "/archive", "member")).status, 403)
+  assert.equal((await request("PATCH", projectId, "admin", { name: " " })).status, 400)
+  assert.equal(calls.length, 0)
+  assert.deepEqual(actions, ["project:rename", "project:archive", "project:rename"])
+  const renamed = await request("PATCH", projectId, "admin", { name: "  New  name ", workspaceId: randomUUID() })
+  assert.equal(renamed.status, 200)
+  assert.equal((await renamed.json()).project.name, "New name")
+  assert.deepEqual(calls[0], [workspaceId, projectId, "user_admin", "New name", requestId])
+  assert.equal((await request("POST", projectId + "/archive", "admin")).status, 204)
+  assert.deepEqual(calls[1], [workspaceId, projectId, "user_admin", requestId])
+  assert.equal((await request("POST", randomUUID() + "/archive", "admin")).status, 404)
+})
+
 test("Auth client sends the bearer and dedicated key, handles denials and fails closed", async t => {
   const workspaceId = randomUUID()
   const requestId = randomUUID()

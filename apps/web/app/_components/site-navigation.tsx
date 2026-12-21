@@ -85,7 +85,6 @@ export function SiteFooter({
             <Link
               key={href}
               href={href}
-              prefetch={href === "/docs" ? false : undefined}
               className={currentPage + " " + secondaryFeedback + " inline-flex min-h-11 items-center"}
               aria-current={currentPath === href ? "page" : undefined}
             >

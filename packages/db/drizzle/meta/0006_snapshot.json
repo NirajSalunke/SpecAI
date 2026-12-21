@@ -1,0 +1,1932 @@
+{
+  "id": "a26aee79-30f8-4164-b774-f8c21b001fb4",
+  "prevId": "8f629aad-7873-4564-9a26-e43f49d874b0",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.users": {
+      "name": "users",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "clerk_user_id": {
+          "name": "clerk_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "first_name": {
+          "name": "first_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_name": {
+          "name": "last_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "username": {
+          "name": "username",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "image_url": {
+          "name": "image_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "last_sign_in_at": {
+          "name": "last_sign_in_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "clerk_updated_at": {
+          "name": "clerk_updated_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "clerk_event_at": {
+          "name": "clerk_event_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "users_clerk_user_id_unique": {
+          "name": "users_clerk_user_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "clerk_user_id"
+          ]
+        }
+      },
+      "policies": {
+        "auth_user_access": {
+          "name": "auth_user_access",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "specai_auth_writer"
+          ],
+          "using": "true",
+          "withCheck": "true"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "public.webhook_events": {
+      "name": "webhook_events",
+      "schema": "",
+      "columns": {
+        "svix_id": {
+          "name": "svix_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "event_type": {
+          "name": "event_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "clerk_user_id": {
+          "name": "clerk_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_at": {
+          "name": "event_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "received_at": {
+          "name": "received_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "processed_at": {
+          "name": "processed_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "error": {
+          "name": "error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "processed_clerk_deletions": {
+          "name": "processed_clerk_deletions",
+          "columns": [
+            {
+              "expression": "clerk_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "event_type = 'user.deleted' and status = 'processed'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "auth_delivery_access": {
+          "name": "auth_delivery_access",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "specai_auth_writer"
+          ],
+          "using": "true",
+          "withCheck": "true"
+        }
+      },
+      "checkConstraints": {
+        "valid_delivery_status": {
+          "name": "valid_delivery_status",
+          "value": "\"webhook_events\".\"status\" in ('pending','processed','failed')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "public.changelog_entries": {
+      "name": "changelog_entries",
+      "schema": "",
+      "columns": {
+        "namespace": {
+          "name": "namespace",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sha": {
+          "name": "sha",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "body": {
+          "name": "body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "is_breaking": {
+          "name": "is_breaking",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "author_name": {
+          "name": "author_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "author_login": {
+          "name": "author_login",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "author_avatar_url": {
+          "name": "author_avatar_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "co_authors": {
+          "name": "co_authors",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "committed_at": {
+          "name": "committed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "html_url": {
+          "name": "html_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "is_visible": {
+          "name": "is_visible",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "hidden_reason": {
+          "name": "hidden_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "search_doc": {
+          "name": "search_doc",
+          "type": "tsvector",
+          "primaryKey": false,
+          "notNull": false,
+          "generated": {
+            "as": "to_tsvector('simple', title || ' ' || body || ' ' || coalesce(scope, ''))",
+            "type": "stored"
+          }
+        }
+      },
+      "indexes": {
+        "changes_date": {
+          "name": "changes_date",
+          "columns": [
+            {
+              "expression": "namespace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "committed_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "sha",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"changelog_entries\".\"is_visible\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "changes_type": {
+          "name": "changes_type",
+          "columns": [
+            {
+              "expression": "namespace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "committed_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "sha",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"changelog_entries\".\"is_visible\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "changes_scope": {
+          "name": "changes_scope",
+          "columns": [
+            {
+              "expression": "namespace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "scope",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "committed_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "sha",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"changelog_entries\".\"is_visible\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "changes_author": {
+          "name": "changes_author",
+          "columns": [
+            {
+              "expression": "namespace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "author_login",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "committed_at",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            },
+            {
+              "expression": "sha",
+              "isExpression": false,
+              "asc": false,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"changelog_entries\".\"is_visible\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "changes_search": {
+          "name": "changes_search",
+          "columns": [
+            {
+              "expression": "search_doc",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"changelog_entries\".\"is_visible\"",
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "changelog_entries_namespace_sha_pk": {
+          "name": "changelog_entries_namespace_sha_pk",
+          "columns": [
+            "namespace",
+            "sha"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "core_entries_access": {
+          "name": "core_entries_access",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "specai_core_writer"
+          ],
+          "using": "true",
+          "withCheck": "true"
+        }
+      },
+      "checkConstraints": {
+        "changelog_entry_namespace": {
+          "name": "changelog_entry_namespace",
+          "value": "\"changelog_entries\".\"namespace\" in ('dev', 'prod')"
+        },
+        "changelog_entry_sha": {
+          "name": "changelog_entry_sha",
+          "value": "\"changelog_entries\".\"sha\" ~ '^[0-9a-f]{40}$'"
+        },
+        "changelog_entry_lengths": {
+          "name": "changelog_entry_lengths",
+          "value": "char_length(\"changelog_entries\".\"title\") between 1 and 160 and char_length(\"changelog_entries\".\"body\") <= 1200"
+        },
+        "changelog_entry_type": {
+          "name": "changelog_entry_type",
+          "value": "\"changelog_entries\".\"type\" in ('feat', 'fix', 'docs', 'style', 'refactor', 'perf', 'test', 'build', 'ci', 'chore', 'revert', 'other')"
+        },
+        "changelog_co_authors_array": {
+          "name": "changelog_co_authors_array",
+          "value": "jsonb_typeof(\"changelog_entries\".\"co_authors\") = 'array'"
+        },
+        "changelog_entry_visibility": {
+          "name": "changelog_entry_visibility",
+          "value": "\"changelog_entries\".\"is_visible\" or \"changelog_entries\".\"hidden_reason\" is not null"
+        },
+        "changelog_entry_html_https": {
+          "name": "changelog_entry_html_https",
+          "value": "\"changelog_entries\".\"html_url\" like 'https://%'"
+        },
+        "changelog_entry_avatar_https": {
+          "name": "changelog_entry_avatar_https",
+          "value": "\"changelog_entries\".\"author_avatar_url\" like 'https://%'"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "public.changelog_sync_state": {
+      "name": "changelog_sync_state",
+      "schema": "",
+      "columns": {
+        "namespace": {
+          "name": "namespace",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_synced_sha": {
+          "name": "last_synced_sha",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "etag": {
+          "name": "etag",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revision": {
+          "name": "revision",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "cache_revision": {
+          "name": "cache_revision",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "last_success": {
+          "name": "last_success",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_failure": {
+          "name": "last_failure",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error_code": {
+          "name": "error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "changelog_sync_state_namespace_source_pk": {
+          "name": "changelog_sync_state_namespace_source_pk",
+          "columns": [
+            "namespace",
+            "source"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "core_sync_access": {
+          "name": "core_sync_access",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "specai_core_writer"
+          ],
+          "using": "true",
+          "withCheck": "true"
+        }
+      },
+      "checkConstraints": {
+        "changelog_sync_namespace": {
+          "name": "changelog_sync_namespace",
+          "value": "\"changelog_sync_state\".\"namespace\" in ('dev', 'prod')"
+        },
+        "changelog_sync_sha": {
+          "name": "changelog_sync_sha",
+          "value": "\"changelog_sync_state\".\"last_synced_sha\" ~ '^[0-9a-f]{40}$'"
+        },
+        "changelog_sync_revision": {
+          "name": "changelog_sync_revision",
+          "value": "\"changelog_sync_state\".\"cache_revision\" between 0 and \"changelog_sync_state\".\"revision\""
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "public.webhook_deliveries": {
+      "name": "webhook_deliveries",
+      "schema": "",
+      "columns": {
+        "namespace": {
+          "name": "namespace",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "delivery_id": {
+          "name": "delivery_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event": {
+          "name": "event",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "received_at": {
+          "name": "received_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "processed_at": {
+          "name": "processed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error_code": {
+          "name": "error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "changelog_delivery_status_date": {
+          "name": "changelog_delivery_status_date",
+          "columns": [
+            {
+              "expression": "namespace",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "received_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "webhook_deliveries_namespace_delivery_id_pk": {
+          "name": "webhook_deliveries_namespace_delivery_id_pk",
+          "columns": [
+            "namespace",
+            "delivery_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "core_delivery_access": {
+          "name": "core_delivery_access",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "specai_core_writer"
+          ],
+          "using": "true",
+          "withCheck": "true"
+        }
+      },
+      "checkConstraints": {
+        "changelog_delivery_namespace": {
+          "name": "changelog_delivery_namespace",
+          "value": "\"webhook_deliveries\".\"namespace\" in ('dev', 'prod')"
+        },
+        "changelog_delivery_status": {
+          "name": "changelog_delivery_status",
+          "value": "\"webhook_deliveries\".\"status\" in ('pending', 'processed', 'failed')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "public.inbound_email_attachments": {
+      "name": "inbound_email_attachments",
+      "schema": "",
+      "columns": {
+        "email_id": {
+          "name": "email_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "part_index": {
+          "name": "part_index",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "object_path": {
+          "name": "object_path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_name": {
+          "name": "file_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "content_type": {
+          "name": "content_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "byte_size": {
+          "name": "byte_size",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "content_id": {
+          "name": "content_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "disposition": {
+          "name": "disposition",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "inbound_email_attachments_email_id_inbound_emails_id_fk": {
+          "name": "inbound_email_attachments_email_id_inbound_emails_id_fk",
+          "tableFrom": "inbound_email_attachments",
+          "tableTo": "inbound_emails",
+          "columnsFrom": [
+            "email_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "inbound_email_attachment_part_pk": {
+          "name": "inbound_email_attachment_part_pk",
+          "columns": [
+            "email_id",
+            "part_index"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "ingestion_attachment_workspace": {
+          "name": "ingestion_attachment_workspace",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "specai_ingestion_db"
+          ],
+          "using": "exists (select 1 from public.inbound_emails where id = inbound_email_attachments.email_id)",
+          "withCheck": "exists (select 1 from public.inbound_emails where id = inbound_email_attachments.email_id)"
+        }
+      },
+      "checkConstraints": {
+        "inbound_email_attachment_bounds": {
+          "name": "inbound_email_attachment_bounds",
+          "value": "\"inbound_email_attachments\".\"part_index\" >= 0 and \"inbound_email_attachments\".\"byte_size\" >= 0 and length(btrim(\"inbound_email_attachments\".\"content_type\")) > 0"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "public.inbound_emails": {
+      "name": "inbound_emails",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "alias_id": {
+          "name": "alias_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "delivery_id": {
+          "name": "delivery_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'processing'"
+        },
+        "metadata": {
+          "name": "metadata",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "raw_object_path": {
+          "name": "raw_object_path",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "received_at": {
+          "name": "received_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "inbound_email_project_received": {
+          "name": "inbound_email_project_received",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "received_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "inbound_email_alias_tenant_fk": {
+          "name": "inbound_email_alias_tenant_fk",
+          "tableFrom": "inbound_emails",
+          "tableTo": "project_email_aliases",
+          "columnsFrom": [
+            "workspace_id",
+            "project_id",
+            "alias_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "project_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "inbound_email_delivery_unique": {
+          "name": "inbound_email_delivery_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "provider",
+            "delivery_id",
+            "alias_id"
+          ]
+        }
+      },
+      "policies": {
+        "ingestion_email_workspace": {
+          "name": "ingestion_email_workspace",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "specai_ingestion_db"
+          ],
+          "using": "workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "inbound_email_delivery_identity": {
+          "name": "inbound_email_delivery_identity",
+          "value": "char_length(btrim(\"inbound_emails\".\"provider\")) between 1 and 80 and char_length(btrim(\"inbound_emails\".\"delivery_id\")) between 1 and 256"
+        },
+        "inbound_email_capture_state": {
+          "name": "inbound_email_capture_state",
+          "value": "\n    (\"inbound_emails\".\"status\" = 'processing' and \"inbound_emails\".\"completed_at\" is null and \"inbound_emails\".\"raw_object_path\" is null and \"inbound_emails\".\"metadata\" is null)\n    or\n    (\"inbound_emails\".\"status\" = 'complete' and \"inbound_emails\".\"completed_at\" is not null and \"inbound_emails\".\"raw_object_path\" is not null and jsonb_typeof(\"inbound_emails\".\"metadata\") = 'object' and \"inbound_emails\".\"metadata\" is not null)\n  "
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "public.project_email_alias_events": {
+      "name": "project_email_alias_events",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "previous_alias_id": {
+          "name": "previous_alias_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "next_alias_id": {
+          "name": "next_alias_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "recorded_at": {
+          "name": "recorded_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "project_email_alias_event_project_history": {
+          "name": "project_email_alias_event_project_history",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "recorded_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "project_email_alias_event_project_fk": {
+          "name": "project_email_alias_event_project_fk",
+          "tableFrom": "project_email_alias_events",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "workspace_id",
+            "project_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "project_email_alias_event_previous_fk": {
+          "name": "project_email_alias_event_previous_fk",
+          "tableFrom": "project_email_alias_events",
+          "tableTo": "project_email_aliases",
+          "columnsFrom": [
+            "workspace_id",
+            "project_id",
+            "previous_alias_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "project_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "project_email_alias_event_next_fk": {
+          "name": "project_email_alias_event_next_fk",
+          "tableFrom": "project_email_alias_events",
+          "tableTo": "project_email_aliases",
+          "columnsFrom": [
+            "workspace_id",
+            "project_id",
+            "next_alias_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "project_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "email_lifecycle_event_append": {
+          "name": "email_lifecycle_event_append",
+          "as": "PERMISSIVE",
+          "for": "INSERT",
+          "to": [
+            "specai_email_lifecycle"
+          ],
+          "withCheck": "workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "public.project_email_aliases": {
+      "name": "project_email_aliases",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "address": {
+          "name": "address",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "is_primary": {
+          "name": "is_primary",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "disabled_at": {
+          "name": "disabled_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "project_email_alias_one_primary": {
+          "name": "project_email_alias_one_primary",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"project_email_aliases\".\"is_primary\"",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "project_email_alias_project_fk": {
+          "name": "project_email_alias_project_fk",
+          "tableFrom": "project_email_aliases",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "workspace_id",
+            "project_id"
+          ],
+          "columnsTo": [
+            "workspace_id",
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "project_email_alias_address_unique": {
+          "name": "project_email_alias_address_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "address"
+          ]
+        },
+        "project_email_alias_tenant_id_unique": {
+          "name": "project_email_alias_tenant_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace_id",
+            "project_id",
+            "id"
+          ]
+        }
+      },
+      "policies": {
+        "ingestion_exact_alias_lookup": {
+          "name": "ingestion_exact_alias_lookup",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "specai_ingestion_db"
+          ],
+          "using": "address = current_setting('app.ingest_recipient', true) and disabled_at is null"
+        },
+        "email_lifecycle_alias_access": {
+          "name": "email_lifecycle_alias_access",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "specai_email_lifecycle"
+          ],
+          "using": "workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "project_email_alias_active_primary": {
+          "name": "project_email_alias_active_primary",
+          "value": "not \"project_email_aliases\".\"is_primary\" or \"project_email_aliases\".\"disabled_at\" is null"
+        },
+        "project_email_alias_canonical_address": {
+          "name": "project_email_alias_canonical_address",
+          "value": "\"project_email_aliases\".\"address\" = lower(btrim(\"project_email_aliases\".\"address\")) and char_length(\"project_email_aliases\".\"address\") between 3 and 254"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "public.projects": {
+      "name": "projects",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by_clerk_user_id": {
+          "name": "created_by_clerk_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "email_alias_code": {
+          "name": "email_alias_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "projects_workspace_created": {
+          "name": "projects_workspace_created",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"projects\".\"archived_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "projects_workspace_id_workspaces_id_fk": {
+          "name": "projects_workspace_id_workspaces_id_fk",
+          "tableFrom": "projects",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "projects_email_alias_code_unique": {
+          "name": "projects_email_alias_code_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "email_alias_code"
+          ]
+        },
+        "projects_workspace_id_id_unique": {
+          "name": "projects_workspace_id_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "workspace_id",
+            "id"
+          ]
+        }
+      },
+      "policies": {
+        "email_lifecycle_project_read": {
+          "name": "email_lifecycle_project_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "specai_email_lifecycle"
+          ],
+          "using": "workspace_id = (SELECT NULLIF(current_setting('app.workspace_id', true), '')::uuid)"
+        },
+        "email_lifecycle_project_update": {
+          "name": "email_lifecycle_project_update",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": [
+            "specai_email_lifecycle"
+          ],
+          "using": "workspace_id = (SELECT NULLIF(current_setting('app.workspace_id', true), '')::uuid)",
+          "withCheck": "workspace_id = (SELECT NULLIF(current_setting('app.workspace_id', true), '')::uuid)"
+        },
+        "core_project_access": {
+          "name": "core_project_access",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "specai_core_writer"
+          ],
+          "using": "workspace_id = (SELECT NULLIF(current_setting('app.workspace_id', true), '')::uuid)",
+          "withCheck": "workspace_id = (SELECT NULLIF(current_setting('app.workspace_id', true), '')::uuid)"
+        },
+        "ingestion_project_read": {
+          "name": "ingestion_project_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "specai_ingestion_db"
+          ],
+          "using": "workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid"
+        },
+        "ingestion_project_lock": {
+          "name": "ingestion_project_lock",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": [
+            "specai_ingestion_db"
+          ],
+          "using": "workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "false"
+        }
+      },
+      "checkConstraints": {
+        "project_email_alias_code_format": {
+          "name": "project_email_alias_code_format",
+          "value": "\"projects\".\"email_alias_code\" ~ '^[0-9a-f]{16}$'"
+        },
+        "project_name_length": {
+          "name": "project_name_length",
+          "value": "char_length(\"projects\".\"name\") between 1 and 80"
+        },
+        "project_description_length": {
+          "name": "project_description_length",
+          "value": "char_length(\"projects\".\"description\") <= 280"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "public.workspace_memberships": {
+      "name": "workspace_memberships",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "clerk_membership_id": {
+          "name": "clerk_membership_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "clerk_user_id": {
+          "name": "clerk_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "clerk_updated_at": {
+          "name": "clerk_updated_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "clerk_event_at": {
+          "name": "clerk_event_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "workspace_memberships_workspace_user": {
+          "name": "workspace_memberships_workspace_user",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "clerk_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "workspace_memberships_active_workspace_user": {
+          "name": "workspace_memberships_active_workspace_user",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "clerk_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"workspace_memberships\".\"deleted_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "workspace_memberships_workspace_id_workspaces_id_fk": {
+          "name": "workspace_memberships_workspace_id_workspaces_id_fk",
+          "tableFrom": "workspace_memberships",
+          "tableTo": "workspaces",
+          "columnsFrom": [
+            "workspace_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "workspace_memberships_clerk_membership_id_unique": {
+          "name": "workspace_memberships_clerk_membership_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "clerk_membership_id"
+          ]
+        }
+      },
+      "policies": {
+        "auth_workspace_membership_access": {
+          "name": "auth_workspace_membership_access",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "specai_auth_writer"
+          ],
+          "using": "true",
+          "withCheck": "true"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "public.workspace_webhook_events": {
+      "name": "workspace_webhook_events",
+      "schema": "",
+      "columns": {
+        "svix_id": {
+          "name": "svix_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "event_type": {
+          "name": "event_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "clerk_org_id": {
+          "name": "clerk_org_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "clerk_subject_id": {
+          "name": "clerk_subject_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "event_at": {
+          "name": "event_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "received_at": {
+          "name": "received_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "processed_at": {
+          "name": "processed_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "error": {
+          "name": "error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "workspace_webhook_tombstones": {
+          "name": "workspace_webhook_tombstones",
+          "columns": [
+            {
+              "expression": "clerk_org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "clerk_subject_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"workspace_webhook_events\".\"status\" = 'processed' and \"workspace_webhook_events\".\"event_type\" in ('organization.deleted', 'organizationMembership.deleted')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "auth_workspace_webhook_access": {
+          "name": "auth_workspace_webhook_access",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "specai_auth_writer"
+          ],
+          "using": "true",
+          "withCheck": "true"
+        }
+      },
+      "checkConstraints": {
+        "workspace_webhook_status": {
+          "name": "workspace_webhook_status",
+          "value": "\"workspace_webhook_events\".\"status\" in ('pending','processed','failed')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "public.workspaces": {
+      "name": "workspaces",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "clerk_org_id": {
+          "name": "clerk_org_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "image_url": {
+          "name": "image_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by_clerk_user_id": {
+          "name": "created_by_clerk_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "clerk_updated_at": {
+          "name": "clerk_updated_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "clerk_event_at": {
+          "name": "clerk_event_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "workspaces_clerk_org_id_unique": {
+          "name": "workspaces_clerk_org_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "clerk_org_id"
+          ]
+        }
+      },
+      "policies": {
+        "auth_workspace_access": {
+          "name": "auth_workspace_access",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "specai_auth_writer"
+          ],
+          "using": "true",
+          "withCheck": "true"
+        },
+        "core_workspace_read": {
+          "name": "core_workspace_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "specai_core_writer"
+          ],
+          "using": "true"
+        },
+        "ingestion_workspace_read": {
+          "name": "ingestion_workspace_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "specai_ingestion_db"
+          ],
+          "using": "id = nullif(current_setting('app.workspace_id', true), '')::uuid"
+        },
+        "ingestion_workspace_lock": {
+          "name": "ingestion_workspace_lock",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": [
+            "specai_ingestion_db"
+          ],
+          "using": "id = nullif(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "false"
+        },
+        "email_lifecycle_workspace_read": {
+          "name": "email_lifecycle_workspace_read",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "specai_email_lifecycle"
+          ],
+          "using": "id = nullif(current_setting('app.workspace_id', true), '')::uuid"
+        },
+        "email_lifecycle_workspace_lock": {
+          "name": "email_lifecycle_workspace_lock",
+          "as": "PERMISSIVE",
+          "for": "UPDATE",
+          "to": [
+            "specai_email_lifecycle"
+          ],
+          "using": "id = nullif(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "false"
+        }
+      },
+      "checkConstraints": {
+        "workspace_clerk_org_id": {
+          "name": "workspace_clerk_org_id",
+          "value": "starts_with(\"workspaces\".\"clerk_org_id\", 'org_')"
+        }
+      },
+      "isRLSEnabled": true
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}
