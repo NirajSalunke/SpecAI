@@ -1,6 +1,5 @@
 import { Suspense } from "react"
 import type { Metadata } from "next"
-import Link from "next/link"
 import { Show } from "@clerk/nextjs"
 import { ArrowDown } from "lucide-react"
 import { buttonVariants } from "@workspace/ui/components/button"
@@ -20,7 +19,6 @@ import {
 } from "./_components/landing-ui"
 import "./landing.css"
 
-const closingLink = secondaryFeedback + " inline-flex min-h-11 items-center underline underline-offset-[.22em]"
 const closingButton = cn(buttonVariants(), pineButton, "bg-landing-action! text-landing-action-ink! hover:bg-[color-mix(in_srgb,var(--landing-closing-action)_92%,var(--landing-closing-foreground))]! active:bg-[color-mix(in_srgb,var(--landing-closing-action)_85%,var(--landing-closing-foreground))]!")
 
 const title = "SpecAI"
@@ -108,7 +106,6 @@ export default function Page() {
                   <RippleAction href={workspacePath} className={closingButton}>Open workspace</RippleAction>
                 </Show>
               </Suspense>
-              <Link href="/docs" prefetch={false} className={closingLink}>Read the docs</Link>
             </div>
           </div>
         </section>

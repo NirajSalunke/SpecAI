@@ -172,7 +172,6 @@ export function StaggeredMenu({ currentPath, year }: { currentPath: string; year
                 <li key={href} className="overflow-hidden">
                   <Link
                     href={href}
-                    prefetch={href === "/docs" ? false : undefined}
                     onNavigate={() => flushSync(closeMenu)}
                     aria-current={currentPath === href ? "page" : undefined}
                     className={menuItem + " cursor-pointer active:bg-mint! active:text-mint-ink!"}

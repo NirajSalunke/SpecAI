@@ -4,7 +4,7 @@ import type { createProjectsRepository } from "@workspace/db"
 import { createLogger, errorFields, resolveRequestId, type Logger, type LogFields } from "@workspace/logger"
 import { requestLogContext } from "@workspace/logger/express"
 
-type Action = "project:read" | "project:create"
+type Action = "project:read" | "project:create" | "project:rename" | "project:archive"
 type Authorization =
   | { status: 200; actor: { workspaceId: string; clerkUserId: string } }
   | { status: 401 | 403 | 503; code: string }
@@ -69,15 +69,17 @@ export function createAuthClient(origin: string, key: string, timeoutMs = 4500,
 
 const normalize = (text: string) => text.trim().replace(/\s+/gu, " ")
 const validText = (text: string) => !text.includes("\u0000") && !/[\uD800-\uDFFF]/u.test(text)
-const input = z.object({
+const renameInput = z.object({
   name: z.string().transform(normalize).refine(value => validText(value) && value.length > 0 && [...value].length <= 80),
+})
+const input = renameInput.extend({
   description: z.string().nullish().transform(value => value ? normalize(value) || null : null)
     .refine(value => value === null || (validText(value) && [...value].length <= 280)),
 })
 
 export function createProjectsRouter(repository: ReturnType<typeof createProjectsRepository>, authorize: Authorize): express.Router {
   const router = express.Router()
-  const handle = (operation: "projects.list" | "projects.read" | "projects.create", action: Action, run: (
+  const handle = (operation: "projects.list" | "projects.read" | "projects.create" | "projects.rename" | "projects.archive", action: Action, run: (
     req: express.Request, res: express.Response, actor: Extract<Authorization, { status: 200 }>["actor"],
   ) => Promise<void>): express.RequestHandler => async (req, res) => {
     const log = requestLogContext(res)
@@ -131,7 +133,7 @@ export function createProjectsRouter(repository: ReturnType<typeof createProject
       })
       return
     }
-    const project = await repository.create(currentActor.workspaceId, currentActor.clerkUserId, result.data)
+    const project = await repository.create(currentActor.workspaceId, currentActor.clerkUserId, result.data, requestLogContext(res)?.requestId)
     if (!project) {
       requestLogContext(res)?.annotate({ outcome: "denied", reason: "forbidden" })
       res.status(403).json({ code: "forbidden" })
@@ -141,9 +143,46 @@ export function createProjectsRouter(repository: ReturnType<typeof createProject
     res.status(201).location("/projects/" + project.id).json({ project })
   }))
 
-  const bodyError: express.ErrorRequestHandler = (error, _req, res, next) => {
+  router.patch("/:id", express.json({ limit: "16kb" }), handle("projects.rename", "project:rename", async (req, res, currentActor) => {
+    const id = uuid.safeParse(req.params.id)
+    if (!id.success) {
+      res.status(404).json({ code: "project_not_found" })
+      return
+    }
+    const result = renameInput.safeParse(req.body)
+    if (!result.success) {
+      requestLogContext(res)?.annotate({ outcome: "rejected", reason: "invalid_project" })
+      res.status(400).json({ code: "invalid_project", fields: ["name"] })
+      return
+    }
+    const project = await repository.rename(currentActor.workspaceId, id.data, currentActor.clerkUserId,
+      result.data.name, requestLogContext(res)?.requestId)
+    if (!project) {
+      requestLogContext(res)?.annotate({ outcome: "not_found", reason: "project_not_found" })
+      res.status(404).json({ code: "project_not_found" })
+      return
+    }
+    requestLogContext(res)?.annotate({ outcome: "updated", project_id: project.id })
+    res.json({ project })
+  }))
+
+  router.post("/:id/archive", handle("projects.archive", "project:archive", async (req, res, currentActor) => {
+    const id = uuid.safeParse(req.params.id)
+    const archived = id.success && await repository.archive(currentActor.workspaceId, id.data,
+      currentActor.clerkUserId, requestLogContext(res)?.requestId)
+    if (!archived) {
+      requestLogContext(res)?.annotate({ outcome: "not_found", reason: "project_not_found" })
+      res.status(404).json({ code: "project_not_found" })
+      return
+    }
+    requestLogContext(res)?.annotate({ outcome: "updated", project_id: id.data })
+    res.sendStatus(204)
+  }))
+
+  const bodyError: express.ErrorRequestHandler = (error, req, res, next) => {
     if (error.type === "entity.parse.failed" || error.type === "entity.too.large") {
-      requestLogContext(res)?.annotate({ operation: "projects.create", outcome: "rejected", reason: "invalid_project" })
+      requestLogContext(res)?.annotate({ operation: req.method === "PATCH" ? "projects.rename" : "projects.create",
+        outcome: "rejected", reason: "invalid_project" })
       res.status(error.status).json({ code: "invalid_project" })
       return
     }
