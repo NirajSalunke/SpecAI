@@ -1,0 +1,10 @@
+{
+  "extends": ["//"],
+  "tasks": {
+    "build": { "outputs": ["dist/**"] },
+    "dev": {
+      "dependsOn": ["build"],
+      "env": ["PORT_INGESTION", "LOG_ENV", "LOG_LEVEL", "LOG_FORMAT"]
+    }
+  }
+}

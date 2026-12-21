@@ -41,6 +41,7 @@ yarn-error.log*
 !/apps/web/.env.example
 !services/auth/.env.example
 !/services/core/.env.example
+!/services/ingestion/.env.example
 !packages/db/.env.example
 
 # vercel

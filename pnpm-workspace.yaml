@@ -3,6 +3,7 @@ packages:
   - "packages/*"
   - "services/auth"
   - "services/core"
+  - "services/ingestion"
 
 allowBuilds:
   esbuild: true
