@@ -1,4 +1,6 @@
 import { createClerkClient } from "@clerk/backend"
+import { errorFields } from "@workspace/logger"
+import { requestLogContext } from "@workspace/logger/express"
 import type { RequestHandler } from "express"
 import { normalizeOrgRole, parseMember, parseOrg } from "./clerk-event.js"
 
@@ -86,16 +88,27 @@ export function authorizeHandler(
   workspaceFor: (orgId: string, userId: string) => Promise<string | undefined>
 ): RequestHandler {
   return async (req, res) => {
+    const log = requestLogContext(res)
+    log?.annotate({ operation: "auth.authorize" })
     res.set("Cache-Control", "no-store")
     const authorization = req.get("Authorization") ?? ""
-    const session = /^Bearer [^\s]+$/i.test(authorization)
-      ? await verify(authorization).catch(() => null)
+    const hasBearer = /^Bearer [^\s]+$/i.test(authorization)
+    let reason = hasBearer ? "invalid_session" : "malformed_headers"
+    let verificationError: unknown
+    const session = hasBearer
+      ? await verify(authorization).catch((error: unknown) => {
+          reason = "session_verification_failed"
+          verificationError = error
+          return null
+        })
       : null
     if (!session) {
+      log?.annotate({ outcome: "denied", reason, ...errorFields(verificationError) })
       res.status(401).json({ code: "invalid_token" })
       return
     }
     if (session.pending || !session.org?.id?.startsWith("org_")) {
+      log?.annotate({ outcome: "denied", reason: "no_active_org" })
       res.status(403).json({ code: "no_active_org" })
       return
     }
@@ -110,20 +123,24 @@ export function authorizeHandler(
       (action === "project:read" && (role === "member" || role === "admin")) ||
       (action === "project:create" && role === "admin")
     if (!allowed) {
+      log?.annotate({ outcome: "denied", reason: "forbidden" })
       res.status(403).json({ code: "forbidden" })
       return
     }
     try {
       const workspaceId = await workspaceFor(clerkOrgId, clerkUserId)
       if (!workspaceId) {
+        log?.annotate({ outcome: "denied", reason: "workspace_unavailable" })
         res.status(403).json({ code: "forbidden" })
         return
       }
+      log?.annotate({ outcome: "allowed", workspace_id: workspaceId })
       res.json({
         allowed: true,
         actor: { clerkUserId, clerkOrgId, workspaceId, role },
       })
-    } catch {
+    } catch (error) {
+      log?.annotate({ outcome: "failed", reason: "workspace_lookup_failed", ...errorFields(error) })
       res.status(503).json({ code: "authorization_unavailable" })
     }
   }

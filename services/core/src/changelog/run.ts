@@ -1,4 +1,5 @@
 import { connectDatabase, syncChangelog } from "@workspace/db"
+import { createLogger, errorFields } from "@workspace/logger"
 import { z } from "zod"
 import { createGitHubSource } from "./github.js"
 
@@ -47,6 +48,7 @@ const github = createGitHubSource({
   token: env.GITHUB_TOKEN || undefined,
 })
 const connection = connectDatabase(env.DATABASE_URL)
+const logger = createLogger({ service: "core", environment: "development" })
 try {
   let skipped = 0
   const result = await syncChangelog(
@@ -60,13 +62,16 @@ try {
     },
     { force: fullHistory }
   )
-  console.info("Changelog sync", { ...result, skipped })
+  logger.log({ event: "changelog", level: "info", fields: {
+    operation: "changelog.cli_sync", outcome: result.status, skipped_count: skipped,
+    revision: result.status === "busy" ? undefined : result.revision,
+    cache_revision: result.status === "busy" ? undefined : result.cacheRevision,
+    imported_count: result.status === "busy" ? undefined : result.imported,
+  } })
 } catch (error) {
-  const reason =
-    error instanceof Error && /^[A-Z][A-Z0-9_]+$/.test(error.message)
-      ? error.message
-      : "CHANGELOG_SYNC_FAILED"
-  console.error(reason)
+  logger.log({ event: "changelog", level: "error", fields: {
+    operation: "changelog.cli_sync", outcome: "failed", reason: "sync_failed", ...errorFields(error),
+  } })
   process.exitCode = 1
 } finally {
   await connection.close()

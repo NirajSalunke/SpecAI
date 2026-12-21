@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { nodeLogOptions } from "@workspace/logger"
 
 const optional = <T extends z.ZodType>(schema: T) => z.preprocess((value) => value || undefined, schema.optional())
 const secret = z.string().min(32).regex(/^\S+$/)
@@ -65,5 +66,5 @@ export function readEnv(input: NodeJS.ProcessEnv) {
     const fields = result.error.issues.map(({ path, message }) => `${path.join(".")}: ${message}`)
     throw new Error(`Invalid core environment:\n${fields.join("\n")}`)
   }
-  return result.data
+  return { ...result.data, logging: nodeLogOptions(input) }
 }

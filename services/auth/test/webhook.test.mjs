@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import test from "node:test";
 import { Webhook } from "svix";
+import { createLogger } from "@workspace/logger";
 import {
   connectDatabase, getUserByClerkId, processUserChange, processWorkspaceChange, resolveWorkspace,
 } from "@workspace/db";
@@ -39,11 +40,13 @@ async function fixture(t, sync, syncWorkspace = async () => assert.fail("Unexpec
   const key = randomBytes(32).toString("hex");
   const secret = "whsec_" + randomBytes(32).toString("base64");
   const signer = new Webhook(secret);
-  const server = createApp(secret, key, sync, syncWorkspace, () => assert.fail("Unexpected authorization")).listen(0, "127.0.0.1");
+  const logs = [];
+  const logger = createLogger({ service: "auth", sink: (_, line) => logs.push(JSON.parse(line)) });
+  const server = createApp(secret, key, sync, syncWorkspace, () => assert.fail("Unexpected authorization"), logger).listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const origin = "http://127.0.0.1:" + server.address().port;
-  function post(event, id = deliveryId(run), mutate = false) {
+  function post(event, id = deliveryId(run), mutate = false, headers = {}) {
     const body = JSON.stringify(event);
     const time = new Date();
     return fetch(origin + "/webhooks/clerk", {
@@ -51,10 +54,11 @@ async function fixture(t, sync, syncWorkspace = async () => assert.fail("Unexpec
         "content-type": "application/json", "svix-id": id,
         "svix-timestamp": String(Math.floor(time.getTime() / 1000)),
         "svix-signature": signer.sign(id, time, body),
+        ...headers,
       },
     });
   }
-  return { key, origin, post };
+  return { key, origin, post, logs };
 }
 
 function workspaceEvents(label = "primary") {
@@ -103,7 +107,7 @@ test("workspace webhook cleans padded text and rejects blank or malformed identi
 
 test("signed org and membership events reach the injected workspace repository", async (t) => {
   const received = [];
-  const { post } = await fixture(t, async () => assert.fail("Unexpected user event"), async (change) => {
+  const { post, logs } = await fixture(t, async () => assert.fail("Unexpected user event"), async (change) => {
     received.push(change);
   });
   const { org, member, organization, membership } = workspaceEvents();
@@ -124,6 +128,10 @@ test("signed org and membership events reach the injected workspace repository",
   assert.equal(received[3].membership.role, "admin");
   assert.equal(received[4].clerkSubjectId, member.id);
   assert.equal(received[5].clerkSubjectId, org.id);
+  assert.deepEqual(logs.map(({ event_type, reason }) => event_type ?? reason), [
+    ...types.map(({ type }) => type), "bad_signature", "invalid_payload",
+  ]);
+  assert.doesNotMatch(JSON.stringify(logs), /org_test_|user_test_|Example/);
 });
 
 test("workspace sync handles duplicates, ordering, terminal deletes and rejoins", { skip: !dbUrl }, async (t) => {
@@ -212,7 +220,12 @@ function event(type, id, time, name = "Ada") {
 
 test("health, internal guard and signed public deliveries", async (t) => {
   let calls = 0;
-  const { key, origin, post } = await fixture(t, async () => { calls++; throw new Error("DB unavailable"); });
+  const { key, origin, post, logs } = await fixture(t, async () => {
+    calls++;
+    throw Object.assign(new Error("private database message"), {
+      name: "PostgresError", code: "23505", constraint_name: "users_email_key", detail: "private database detail",
+    });
+  });
   assert.equal((await fetch(origin + "/health")).status, 200);
   assert.equal((await fetch(origin + "/internal/probe")).status, 401);
   assert.equal((await fetch(origin + "/internal/probe", { headers: { "X-Internal-Key": key } })).status, 404);
@@ -223,6 +236,40 @@ test("health, internal guard and signed public deliveries", async (t) => {
   assert.equal(calls, 0);
   assert.equal((await post(payload)).status, 500);
   assert.equal(calls, 1);
+  assert.ok(logs.every(({ route }) => route !== "/health"));
+  const invalid = logs.find(({ reason }) => reason === "bad_signature");
+  assert.equal(invalid.status, 400);
+  assert.equal(invalid.delivery_id, undefined);
+  assert.ok(logs.some(({ reason, status }) => reason === "bad_internal_key" && status === 401));
+  assert.ok(logs.some(({ reason, status }) => reason === "malformed_headers" && status === 400));
+  assert.ok(logs.some(({ outcome, status }) => outcome === "ignored" && status === 200));
+  const failure = logs.find(({ reason }) => reason === "sync_failed");
+  assert.equal(failure.status, 500);
+  assert.equal(failure.error_class, "PostgresError");
+  assert.equal(failure.sqlstate, "23505");
+  assert.equal(failure.constraint, "users_email_key");
+  assert.doesNotMatch(JSON.stringify(logs), /private database|@example|user_test/);
+});
+
+test("signed user events and replays retain the delivery ID and get a local request ID", async (t) => {
+  const { post, logs } = await fixture(t, async () => {});
+  const id = deliveryId(userRun);
+  const callerId = randomUUID();
+  const payload = event("user.created", "user_test_replay", Date.now());
+  const first = await post(payload, id, false, { "X-Request-Id": callerId, "Rndr-Id": "test-platform-123" });
+  const second = await post(payload, id);
+  const update = await post(event("user.updated", "user_test_replay", Date.now()));
+  const deletion = await post(event("user.deleted", "user_test_replay", Date.now()));
+  assert.deepEqual([first.status, second.status, update.status, deletion.status], [200, 200, 200, 200]);
+  assert.deepEqual(logs.map(({ event_type }) => event_type), ["user.created", "user.created", "user.updated", "user.deleted"]);
+  assert.ok(logs.every(({ outcome, route, message }) => outcome === "handled" && route === "/webhooks/clerk" && message.includes("POST /webhooks/clerk")));
+  assert.equal(logs[0].delivery_id, id);
+  assert.equal(logs[1].delivery_id, id);
+  assert.equal(logs[0].request_id, first.headers.get("x-request-id"));
+  assert.notEqual(logs[0].request_id, callerId);
+  assert.notEqual(logs[0].request_id, logs[1].request_id);
+  assert.equal(logs[0].platform_request_id, "test-platform-123");
+  assert.doesNotMatch(JSON.stringify(logs), /@example|user_test_replay/);
 });
 
 test("signed events sync a profile once and keep a deletion terminal", { skip: !dbUrl }, async (t) => {
