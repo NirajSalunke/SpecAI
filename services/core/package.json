@@ -8,7 +8,7 @@
     "typecheck": "tsc --noEmit",
     "start": "node dist/index.js",
     "changelog:sync": "node --env-file-if-exists=../../.env --env-file-if-exists=.env dist/changelog/run.js",
-    "dev": "pnpm --filter @workspace/db build && pnpm run build && node --env-file-if-exists=../../.env --env-file-if-exists=.env dist/index.js",
+    "dev": "pnpm --filter @specai/core... build && node --env-file-if-exists=../../.env --env-file-if-exists=.env dist/index.js",
     "lint": "eslint src",
     "test": "pnpm run build && node --test test/*.test.mjs"
   },
@@ -16,6 +16,7 @@
     "@upstash/qstash": "^2.13.0",
     "@upstash/redis": "^1.41.1",
     "@workspace/db": "workspace:*",
+    "@workspace/logger": "workspace:*",
     "express": "^5.1.0",
     "zod": "^4.6.7"
   },

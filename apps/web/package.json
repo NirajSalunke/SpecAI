@@ -4,8 +4,8 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
+    "dev": "pnpm --filter @workspace/logger build && next dev",
+    "build": "pnpm --filter @workspace/logger build && next build",
     "start": "next start",
     "lint": "eslint",
     "format": "prettier --write \"**/*.{ts,tsx}\"",
@@ -14,6 +14,7 @@
   "dependencies": {
     "@clerk/nextjs": "^7.9.23",
     "@vercel/analytics": "^2.0.1",
+    "@workspace/logger": "workspace:*",
     "@workspace/ui": "workspace:*",
     "cn": "^0.5.1",
     "gsap": "^3.15.1",

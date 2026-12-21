@@ -1,6 +1,7 @@
 import { createApp } from "./app.js"
 import { createAuthClient, createProjectsRouter } from "./projects.js"
 import { readEnv } from "./env.js"
+import { createLogger, errorFields } from "@workspace/logger"
 import {
   connectDatabase,
   createChangelogDeliveries,
@@ -17,6 +18,7 @@ import { createGitHubSource } from "./changelog/github.js"
 import { createChangelogProviders } from "./changelog/providers.js"
 
 const env = readEnv(process.env)
+const logger = createLogger({ service: "core", ...env.logging })
 const connection = env.DATABASE_URL
   ? connectDatabase(env.DATABASE_URL)
   : undefined
@@ -41,32 +43,29 @@ const changelog =
 const delivery = createDelivery()
 const projects = connection && env.AUTH_SERVICE_URL && env.AUTH_INTERNAL_API_KEY
   ? createProjectsRouter(createProjectsRepository(connection.db),
-      createAuthClient(env.AUTH_SERVICE_URL, env.AUTH_INTERNAL_API_KEY))
+      createAuthClient(env.AUTH_SERVICE_URL, env.AUTH_INTERNAL_API_KEY, undefined, logger))
   : undefined
-const app = createApp(env.CORE_INTERNAL_API_KEY, changelog, delivery, projects)
+const app = createApp(env.CORE_INTERNAL_API_KEY, changelog, delivery, projects, logger)
 const server = app.listen(env.PORT, "0.0.0.0", () => {
-  console.info("Core service listening", {
-    port: env.PORT,
-    namespace: env.CHANGELOG_NAMESPACE,
-  })
+  logger.log({ event: "startup", level: "info", fields: { outcome: "listening", port: env.PORT } })
 })
 
 function shutdown() {
   const deadline = setTimeout(() => {
-    console.error("Core shutdown timed out")
+    logger.log({ event: "shutdown", level: "error", fields: { outcome: "failed", reason: "timeout" } })
     process.exitCode = 1
     server.closeAllConnections()
   }, 10_000)
   deadline.unref()
   server.close(async (error) => {
     if (error) {
-      console.error("Core shutdown failed", { code: error.name })
+      logger.log({ event: "shutdown", level: "error", fields: { outcome: "failed", reason: "server_close_failed", ...errorFields(error) } })
       process.exitCode = 1
     }
     try {
       await connection?.close()
-    } catch {
-      console.error("Core database shutdown failed")
+    } catch (error) {
+      logger.log({ event: "shutdown", level: "error", fields: { outcome: "failed", reason: "database_close_failed", ...errorFields(error) } })
       process.exitCode = 1
     } finally {
       clearTimeout(deadline)
@@ -123,5 +122,5 @@ function createDelivery() {
       if (defaults) await readService.get(defaults).catch(() => undefined)
       await providers.revalidate()
     },
-  })
+  }, logger)
 }

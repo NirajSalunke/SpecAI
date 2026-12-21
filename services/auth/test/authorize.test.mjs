@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { generateKeyPairSync, randomBytes, sign } from "node:crypto"
 import { once } from "node:events"
 import test from "node:test"
+import { createLogger } from "@workspace/logger"
 import { createApp } from "../dist/app.js"
 import { authorizeHandler, lookupMembership, sessionVerifier } from "../dist/authorize.js"
 import { readEnv } from "../dist/env.js"
@@ -26,29 +27,34 @@ function token(role, overrides) {
 }
 
 test("authorization through the internal guard and real offline Clerk verifier", async t => {
-  const mirror = { role: "admin", id: "workspace-fixture" }
+  const workspaceId = "12345678-abcd-4678-9abc-0123456789ab"
+  const mirror = { role: "admin", id: workspaceId }
+  const logs = []
+  const logger = createLogger({ service: "auth", sink: (_, line) => logs.push(JSON.parse(line)) })
   let lookups = 0
   let outage = false
   const handler = authorizeHandler(sessionVerifier(settings), async (orgId, userId) => {
     lookups++
     assert.equal(orgId, "org_test_actor")
     assert.equal(userId, "user_test_actor")
-    if (outage) throw new Error("unavailable")
+    if (outage) throw Object.assign(new Error("private lookup data"), { code: "ETIMEDOUT" })
     return mirror.id
   })
   const unexpected = () => assert.fail("unexpected sync")
-  const app = createApp("whsec_" + randomBytes(32).toString("base64"), key, unexpected, unexpected, handler)
+  const app = createApp("whsec_" + randomBytes(32).toString("base64"), key, unexpected, unexpected, handler, logger)
   const server = app.listen(0, "127.0.0.1")
   await once(server, "listening")
   t.after(() => new Promise(resolve => server.close(resolve)))
+  const requestId = "a0e48851-566b-42c5-8ca6-de092ea814c9"
   const post = (jwt, action = "project:create", internalKey = key) => fetch(
     "http://127.0.0.1:" + server.address().port + "/internal/authorize", {
       method: "POST", headers: { "content-type": "application/json", "X-Internal-Key": internalKey,
-        authorization: "Bearer " + jwt }, body: JSON.stringify({ action, org: "org_other", role: "org:admin" }),
+        authorization: "Bearer " + jwt, "X-Request-Id": requestId }, body: JSON.stringify({ action, org: "org_other", role: "org:admin" }),
     })
   const member = token("member")
   const admin = token("admin")
   assert.equal((await post(admin, "project:create", "wrong")).status, 401)
+  assert.equal((await post("malformed bearer")).status, 401)
   assert.equal((await post(token("admin", { exp: 100 }))).status, 401)
   assert.equal((await post(token("admin", { azp: "https://other.test" }))).status, 401)
   for (const jwt of [token("admin", { sts: "pending" }), token("admin", { o: undefined })]) {
@@ -70,6 +76,16 @@ test("authorization through the internal guard and real offline Clerk verifier",
   assert.equal((await post(admin)).status, 403)
   outage = true
   assert.equal((await post(admin)).status, 503)
+  assert.equal(allowed.headers.get("x-request-id"), requestId)
+  assert.deepEqual(logs.map(({ reason }) => reason), ["bad_internal_key", "malformed_headers", "invalid_session",
+    "invalid_session", "no_active_org", "no_active_org", "forbidden", "forbidden", "forbidden",
+    undefined, undefined, "workspace_unavailable", "workspace_lookup_failed"])
+  assert.equal(logs.find(({ outcome }) => outcome === "allowed").workspace_id, workspaceId)
+  assert.equal(logs.at(-1).error_code, "ETIMEDOUT")
+  assert.equal(logs.at(-1).status, 503)
+  const output = JSON.stringify(logs)
+  assert.doesNotMatch(output, /user_test_actor|org_test_actor|org_other|private lookup data/)
+  assert.equal(output.includes(admin) || output.includes(key), false)
 })
 
 test("cold lookup maps the caller's membership and bounds Clerk outages", async t => {
@@ -102,6 +118,9 @@ test("Auth validates exact authorized parties and the PEM before listening", () 
     CLERK_PUBLISHABLE_KEY: settings.publishableKey, CLERK_JWT_KEY: settings.jwtKey.replaceAll("\n", "\\n"),
     CLERK_AUTHORIZED_PARTIES: party + ",http://localhost:3000" }
   assert.equal(readEnv(env).authorizedParties.length, 2)
+  assert.deepEqual(readEnv({ ...env, LOG_ENV: "development", LOG_LEVEL: "warn" }).logging, {
+    environment: "development", format: "text", level: "warn",
+  })
   for (const value of [undefined, "", " , , "]) {
     assert.throws(() => readEnv({ ...env, CLERK_AUTHORIZED_PARTIES: value }), /CLERK_AUTHORIZED_PARTIES is required/)
   }

@@ -1,4 +1,5 @@
 import { createPublicKey } from "node:crypto"
+import { nodeLogOptions } from "@workspace/logger"
 
 export function readEnv(env: NodeJS.ProcessEnv) {
   const url =
@@ -71,5 +72,6 @@ export function readEnv(env: NodeJS.ProcessEnv) {
     publishableKey,
     jwtKey,
     authorizedParties,
+    logging: nodeLogOptions(env),
   }
 }

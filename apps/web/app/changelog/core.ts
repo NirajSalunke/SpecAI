@@ -1,7 +1,9 @@
 import "server-only"
 
 import { createHmac } from "node:crypto"
+import { errorFields } from "@workspace/logger"
 import { unstable_cache } from "next/cache"
+import { startCoreLog } from "@/src/server/core-logging"
 import type {
   ChangelogAuthor,
   ChangelogEntry,
@@ -151,21 +153,35 @@ async function fetchPage(
 ): Promise<ChangelogResult> {
   const url = new URL("/changelog", settings.origin)
   url.search = changelogQueryString(query)
+  const trace = startCoreLog("changelog.read")
+  let signal: AbortSignal | undefined
+  let status: number | undefined
   try {
+    signal = AbortSignal.timeout(timeoutMs)
     const response = await fetch(url, {
       headers: { "X-Internal-Key": settings.key, Accept: "application/json" },
       redirect: "error",
       cache: "no-store",
-      signal: AbortSignal.timeout(timeoutMs),
+      signal,
     })
-    if (response.status === 400) return { kind: "invalid" }
-    if (response.status === 429) return { kind: "rate-limited" }
-    if (!response.ok) return { kind: "unavailable" }
+    status = response.status
+    if (!response.ok) {
+      trace.finish({ status, outcome: status >= 400 && status < 500 ? "rejected" : "failed", reason: "upstream_status" })
+      if (status === 400) return { kind: "invalid" }
+      if (status === 429) return { kind: "rate-limited" }
+      return { kind: "unavailable" }
+    }
     const body: unknown = await response.json()
-    return isPage(body, Number(query.limit ?? "20"))
-      ? { kind: "page", page: body }
-      : { kind: "unavailable" }
-  } catch {
+    if (isPage(body, Number(query.limit ?? "20"))) {
+      trace.finish({ status, outcome: "succeeded" })
+      return { kind: "page", page: body }
+    }
+    trace.finish({ status, outcome: "failed", reason: "invalid_response" })
+    return { kind: "unavailable" }
+  } catch (error) {
+    const reason = signal?.aborted || (error instanceof Error && error.name === "TimeoutError") ? "timeout"
+      : status === undefined ? "network_error" : "invalid_json"
+    trace.finish({ ...errorFields(error), status, outcome: "failed", reason })
     return { kind: "unavailable" }
   }
 }
@@ -183,7 +199,10 @@ export async function readChangelog(
   query: ChangelogQuery
 ): Promise<ChangelogResult> {
   const settings = config()
-  if (!settings) return { kind: "unavailable" }
+  if (!settings) {
+    startCoreLog("changelog.read").finish({ outcome: "failed", reason: "core_not_configured" })
+    return { kind: "unavailable" }
+  }
   const cacheable = Object.keys(query).every((field) => field === "type")
   if (!cacheable) return dated(await fetchPage(settings, query))
 
