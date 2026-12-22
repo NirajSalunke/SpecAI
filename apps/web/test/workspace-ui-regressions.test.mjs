@@ -58,6 +58,43 @@ function copy(value) {
   return typeof value === "string" ? value : value?.props ? copy(value.props.children) : ""
 }
 
+test("project page uses Core's intake alias and copies only that address", async t => {
+  const address = "release.workspace.0123456789abcdef@inbox-specai.runs-on.dev"
+  const project = { id: "project", name: "Release", createdAt: "2026-12-21", updatedAt: "2026-12-21", emailAddress: address }
+  function ProjectIntakeEmail() {}
+  const { default: ProjectPage } = load("apps/web/app/workspace/[projectId]/page.tsx", {
+    "@clerk/nextjs/server": { auth: async () => ({ orgId: "org_fixture" }) },
+    "../projects-check": { getProject: async id => {
+      assert.equal(id, project.id)
+      return { kind: "ok", project }
+    } },
+    "./project-heading": { ProjectHeading: "ProjectHeading" },
+    "./project-intake-email": { ProjectIntakeEmail },
+    "../workspace-shell": {},
+  })
+  const page = await ProjectPage({ params: Promise.resolve({ projectId: project.id }) })
+  assert.equal(nodes(page).find(node => node.type === ProjectIntakeEmail).props.address, address)
+
+  const hooks = mockHooks()
+  const controls = load("apps/web/app/workspace/[projectId]/project-intake-email.tsx", { react: hooks.react })
+  const saved = Object.getOwnPropertyDescriptor(navigator, "clipboard")
+  const copied = []
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async value => copied.push(value) } })
+  t.after(() => {
+    if (saved) Object.defineProperty(navigator, "clipboard", saved)
+    else Reflect.deleteProperty(navigator, "clipboard")
+  })
+  const render = value => hooks.render(controls.ProjectIntakeEmail, { address: value })
+  const available = render(address)
+  assert.ok(copy(available).includes(address))
+  await nodes(available).find(node => node.type === "Button").props.onClick()
+  assert.deepEqual(copied, [address])
+  assert.ok(copy(render(address)).includes("Email address copied."))
+  const missing = render(null)
+  assert.match(copy(missing), /hasn’t been assigned/)
+  assert.ok(!nodes(missing).some(node => node.type === "Button"))
+})
+
 test("workspace picker shows creation only after both lists load empty, and retries failed lists", async () => {
   const hooks = mockHooks()
   let membershipRetries = 0

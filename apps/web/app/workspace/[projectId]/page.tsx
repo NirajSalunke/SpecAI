@@ -2,6 +2,7 @@ import { auth } from "@clerk/nextjs/server"
 import { notFound } from "next/navigation"
 import { getProject } from "../projects-check"
 import { ProjectHeading } from "./project-heading"
+import { ProjectIntakeEmail } from "./project-intake-email"
 import { RetryProjects } from "../workspace-shell"
 
 const date = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: "UTC" })
@@ -25,6 +26,7 @@ export default async function ProjectPage({ params }: { params: Promise<{ projec
         <div><dt className="text-muted-ink">Created</dt><dd><time dateTime={project.createdAt}>{date.format(new Date(project.createdAt))}</time></dd></div>
         <div><dt className="text-muted-ink">Updated</dt><dd><time dateTime={project.updatedAt}>{date.format(new Date(project.updatedAt))}</time></dd></div>
       </dl>
+      <ProjectIntakeEmail key={project.emailAddress} address={project.emailAddress} />
       <p className="mt-8 rounded-landing-panel border border-border bg-sheet p-6 text-muted-ink">No sources or requirements yet.</p>
     </div>
   )

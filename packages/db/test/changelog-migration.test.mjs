@@ -163,7 +163,7 @@ test("migration isolates a real core login and denies the Supabase API roles", a
       const repo = createProjectsRepository(drizzle(core))
       const auditId = "fixture-request"
       const initial = await repo.create(tenant.id, "user_admin", { name: "Release Plan", description: null }, auditId)
-      assert.match(initial.emailAddress, /^release-plan\.alpha-team\.[0-9a-f]{16}@ingest\.spec-ai\.runs-on\.dev$/)
+      assert.match(initial.emailAddress, /^release-plan\.alpha-team\.[0-9a-f]{16}@inbox-specai\.runs-on\.dev$/)
       const renamed = await repo.rename(tenant.id, initial.id, "user_admin", "Roadmap", auditId)
       assert.equal(renamed.emailAddress, initial.emailAddress.replace(/^release-plan\./, "roadmap."))
       const restored = await repo.rename(tenant.id, initial.id, "user_admin", "Release Plan", auditId)
@@ -265,6 +265,27 @@ test("migration isolates a real core login and denies the Supabase API roles", a
         where address = ${current.emailAddress}`
       assert.ok(revoked.disabled_at)
       assert.equal(revoked.is_primary, false)
+    })
+
+    await t.test("moves a legacy primary alias to the verified receiving domain and audits the cutover", async () => {
+      const repo = createProjectsRepository(drizzle(core))
+      const project = await repo.create(workspace.id, "user_admin", { name: "Domain Cutover", description: null })
+      const legacyAddress = project.emailAddress.replace("@inbox-specai.runs-on.dev", "@ingest.spec-ai.runs-on.dev")
+      const [current] = await sql`update public.project_email_aliases set is_primary = false
+        where project_id = ${project.id} and is_primary returning id`
+      const [legacy] = await sql`insert into public.project_email_aliases (workspace_id, project_id, address, is_primary)
+        values (${workspace.id}, ${project.id}, ${legacyAddress}, true) returning id`
+      const cutover = await readFile(new URL("../drizzle/0007_inbox_email_domain.sql", import.meta.url), "utf8")
+      await sql.begin(async tx => {
+        for (const statement of cutover.split("--> statement-breakpoint")) await tx.unsafe(statement)
+      })
+      assert.equal((await repo.get(workspace.id, project.id)).emailAddress, project.emailAddress)
+      const [oldAlias] = await sql`select is_primary, disabled_at from public.project_email_aliases where id = ${legacy.id}`
+      assert.deepEqual(oldAlias, { is_primary: false, disabled_at: null })
+      const [event] = await sql`select previous_alias_id, next_alias_id, source, source_id
+        from public.project_email_alias_events where project_id = ${project.id} and action = 'domain_changed'`
+      assert.deepEqual(event, { previous_alias_id: legacy.id, next_alias_id: current.id,
+        source: "migration", source_id: "0007_inbox_email_domain" })
     })
 
     await t.test("restricts email capture to the resolved destination", async () => {

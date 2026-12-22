@@ -1,6 +1,6 @@
 # Ingestion service
 
-The initial service exposes `GET /health`. It returns HTTP 200 and `{"status":"ok"}` when the process can serve requests. The scaffold starts without credentials.
+`GET /health` returns HTTP 200 and `{"status":"ok"}`. The service starts in health-only mode when `RESEND_WEBHOOK_SECRET` is blank. With the five capture settings configured, `POST /webhooks/resend` accepts signed `email.received` events.
 
 ## Local check
 
@@ -32,7 +32,14 @@ The service listens on `0.0.0.0` and uses Render's injected `PORT`. After the fi
 
 1. Apply the repository migrations to the intended development database using the direct migration account. Migration `0005_email_ingestion` requires PostgreSQL 16 or later and permission to create roles and assign function ownership.
 2. In the same project's SQL editor, run [inbound-email-storage.sql](../../packages/db/supabase/inbound-email-storage.sql). It creates the private `inbound-email` bucket and prevents browser API roles from using it even if another bucket has a broad Storage policy. If the bucket already exists as public, the script fails. Make it private before proceeding. Use the Storage API for file uploads, downloads, and deletion. [Supabase bucket setup](https://supabase.com/docs/guides/storage/buckets/creating-buckets) · [Supabase Storage access control](https://supabase.com/docs/guides/storage/security/access-control)
-3. Create a dedicated inheriting Postgres login for ingestion with a generated password, no schema ownership, no elevated attributes, and no `BYPASSRLS`. Grant it only `specai_ingestion_writer`. Keep its TLS transaction-pooler URL and the direct migration credential separate. The login can execute the exact-address lookup and capture routines and has no direct access to the intake tables. The health-only web service does not consume the database credentials yet.
+3. Create a dedicated inheriting Postgres login for ingestion with a generated password, no schema ownership, no elevated attributes, and no `BYPASSRLS`. Grant it only `specai_ingestion_writer`. Keep its TLS transaction-pooler URL and the direct migration credential separate. The login can execute the exact-address lookup and capture routines and has no direct access to the intake tables.
+
+   ```sql
+   CREATE ROLE specai_ingestion_login LOGIN INHERIT NOBYPASSRLS PASSWORD '<generated password>';
+   GRANT specai_ingestion_writer TO specai_ingestion_login;
+   ```
+
+   Start from the transaction-pooler connection string in the dev project's **Connect** dialog. Use `specai_ingestion_login.<project-ref>` as the user, the URL-encoded password, and `sslmode=require`. [Supabase connection strings](https://supabase.com/docs/guides/database/connecting-to-postgres)
 
 The repository claims a delivery before uploads, returning a stable email ID and object prefix. Once the original email and all parts are uploaded, its completion routine saves the metadata and attachment pointers in one transaction.
 
@@ -64,4 +71,32 @@ WHERE p.archived_at IS NULL AND w.deleted_at IS NULL
   );
 ```
 
-Use the migration integration test to verify lifecycle behavior on a disposable PostgreSQL database. A primary alias is a database routing record. Receiving mail at `@ingest.spec-ai.runs-on.dev` also requires the inbound provider and MX setup.
+Use the migration integration test to verify lifecycle behavior on a disposable PostgreSQL database. Migration `0007_inbox_email_domain` makes `@inbox-specai.runs-on.dev` the primary domain for new and existing projects. The previous aliases stay in the database for history, and each change has a `domain_changed` audit event. Apply `0007` when project and workspace write traffic is quiet.
+
+## Phase 4 live verification
+
+1. Apply `0007` to the dev database through the same Drizzle migration command used for `0005` and `0006`. Confirm the test project has an active, primary `@inbox-specai.runs-on.dev` address.
+2. In Resend, create a webhook for `email.received` at `https://ingestion.spec-ai.runs-on.dev/webhooks/resend`. If the custom HTTP hostname is unavailable, use the ingestion service’s Render URL with the same path. Copy the webhook’s signing secret and create a Resend API key with Full Access so the service can read receiving data.
+3. Set the values below in the ingestion service’s Render environment. For local work, put them in the repository root `.env`.
+
+   | Variable | Value |
+   | --- | --- |
+   | `INGESTION_DATABASE_URL` | TLS transaction-pooler URL for the dedicated Postgres login. |
+   | `INGESTION_SUPABASE_URL` | Dev Supabase project URL. |
+   | `INGESTION_SUPABASE_SECRET_KEY` | Server-only Supabase secret key for Storage uploads. |
+   | `RESEND_API_KEY` | Resend API key with receiving read access. |
+   | `RESEND_WEBHOOK_SECRET` | Signing secret for the webhook created in step 2. |
+
+4. Deploy the ingestion service and the web app from the reviewed commit. If hosted Core predates Phase 3, deploy Core so `GET /projects/:id` returns `emailAddress`. Verify `/health`. Open the test project and click **Copy address** under **Project intake email**. Send a small attachment from your mail client with that address as the sole **To** recipient and a unique subject. Check for HTTP 200 on that email's webhook delivery in Resend.
+5. Run the query below in the dev SQL editor with that subject. Check the workspace and project IDs, `complete` status, body, attachment name and size. Download both objects from the private `inbound-email` bucket and compare the attachment with the file you sent. Replay the same webhook in Resend and verify the email and attachment still have one row each.
+
+```sql
+SELECT e.workspace_id, e.project_id, alias.address, e.status, e.metadata->>'text' AS body,
+       e.raw_object_path, a.file_name, a.byte_size, a.object_path
+FROM public.inbound_emails e
+JOIN public.project_email_aliases alias ON alias.id = e.alias_id
+LEFT JOIN public.inbound_email_attachments a ON a.email_id = e.id
+WHERE e.metadata->>'subject' = 'SpecAI Phase 4 unique test subject';
+```
+
+Capture routes only a single distinct Resend `to` address that matches an active alias on the receiving domain. Unknown, disabled, and ambiguous recipients are acknowledged without saving their contents. The service verifies the raw webhook signature, retrieves the original email and attachment bytes from Resend, and uses deterministic private object paths. It returns a retryable response on upstream failures before completion. Capture currently runs within the webhook request, with a 25-second upstream deadline and a 50 MiB limit per downloaded object.

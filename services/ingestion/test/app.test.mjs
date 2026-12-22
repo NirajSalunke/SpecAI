@@ -33,3 +33,9 @@ test("rejects invalid configured ports", () => {
     assert.throws(() => readEnv({ PORT: port }), /Ingestion port must be an integer/)
   }
 })
+
+test("the webhook stays disabled until its signing secret is configured", () => {
+  const env = { INGESTION_DATABASE_URL: "postgres://fixture", INGESTION_SUPABASE_URL: "https://storage.example" }
+  assert.equal(readEnv(env).resend, undefined)
+  assert.throws(() => readEnv({ ...env, RESEND_WEBHOOK_SECRET: "whsec_fixture" }), /enable the webhook/)
+})
