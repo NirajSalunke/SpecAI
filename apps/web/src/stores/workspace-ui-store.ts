@@ -1,9 +1,5 @@
 import { createStore } from "zustand/vanilla"
 
-export const roleLabel = (role: string | null | undefined) =>
-  role === "org:admin" || role === "admin" ? "Admin" :
-    role === "org:member" || role === "member" ? "Member" : "Workspace access"
-
 export function workspaceRoute(path: string) {
   if (/^\/workspace\/settings(?:\/|$)/.test(path)) return { section: "settings" } as const
   if (/^\/workspace\/account(?:\/|$)/.test(path)) return { section: "account" } as const
@@ -13,7 +9,7 @@ export function workspaceRoute(path: string) {
 
 type Project = { id: string; name: string; updatedAt: string }
 export type WorkspaceSeed = {
-  workspace: { id: string; name: string; imageUrl: string | null; role: "Owner" | "Member"; canCreateProject: boolean }
+  workspace: { id: string; name: string; imageUrl: string | null; role: "Owner" | "Member" | null; canCreateProject: boolean }
   projects: Project[]
 }
 type Drawer = "workspace" | "project" | null

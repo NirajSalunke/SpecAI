@@ -34,7 +34,7 @@ function ProfileCard({ label, name, email, image, role }: {
 
 export function WorkspaceProfile() {
   const { name, role, imageUrl } = useWorkspace(state => state.workspace)
-  return <ProfileCard label="Workspace" name={name} role={role} image={imageUrl} />
+  return <ProfileCard label="Workspace" name={name} role={role ?? "Access unavailable"} image={imageUrl} />
 }
 
 export function AccountProfile() {

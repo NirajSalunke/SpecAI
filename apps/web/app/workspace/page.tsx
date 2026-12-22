@@ -21,13 +21,18 @@ export default async function WorkspacePage() {
       </div>
       <section aria-labelledby="workspace-projects" className="border-t border-border pt-4">
         <div className="mb-4 flex min-h-11 flex-wrap items-center justify-between gap-3">
-          <WorkspaceProjectsHeading key={crypto.randomUUID()} orgId={orgId} failed={result.kind === "error"} />
+          <WorkspaceProjectsHeading key={crypto.randomUUID()} orgId={orgId} failed={result.kind === "error" || !access} />
           {canCreate && result.kind === "ok" && result.projects.length > 0 && <CreateProject orgId={orgId} />}
         </div>
         {result.kind === "error" ? (
           <div role="alert" className="grid min-h-48 content-center justify-items-start gap-3 rounded-landing-panel border border-border bg-sheet p-6">
             <p className="font-semibold">Couldn’t load projects</p>
             <p className="text-sm text-muted-ink">{result.message}</p>
+            <RetryProjects />
+          </div>
+        ) : !access ? (
+          <div role="alert" className="grid min-h-48 content-center justify-items-start gap-3 rounded-landing-panel border border-border bg-sheet p-6">
+            <p className="font-semibold">Couldn’t load workspace permissions</p>
             <RetryProjects />
           </div>
         ) : result.projects.length === 0 ? (
