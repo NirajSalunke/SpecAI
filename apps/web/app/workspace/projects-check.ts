@@ -15,6 +15,58 @@ export type Project = {
   updatedAt: string
 }
 
+export type ProjectEmailSummary = {
+  id: string
+  subject: string | null
+  from: string[] | null
+  receivedAt: string
+  attachmentCount: number
+}
+
+export type EmailAttachment = { id: number; fileName: string | null; contentType: string; byteSize: number }
+export type ProjectEmail = Omit<ProjectEmailSummary, "attachmentCount"> & {
+  to: string[] | null
+  cc: string[] | null
+  text: string | null
+  attachments: EmailAttachment[]
+}
+
+const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i
+const recentLimit = 5
+const inboxLimit = 25
+const cursorPattern = /^[A-Za-z0-9_-]{1,200}$/
+const nullableText = (value: unknown): value is string | null => value === null || typeof value === "string"
+const addresses = (value: unknown): value is string[] | null =>
+  value === null || (Array.isArray(value) && value.every(sender => typeof sender === "string"))
+const nonNegativeInteger = (value: unknown): value is number =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+
+function isEmailHeader(value: unknown): value is Omit<ProjectEmailSummary, "attachmentCount"> {
+  if (!value || typeof value !== "object") return false
+  const email = value as Record<string, unknown>
+  return typeof email.id === "string" && uuid.test(email.id) &&
+    nullableText(email.subject) && addresses(email.from) &&
+    typeof email.receivedAt === "string" && Number.isFinite(Date.parse(email.receivedAt))
+}
+
+function isEmailSummary(value: unknown): value is ProjectEmailSummary {
+  return isEmailHeader(value) && "attachmentCount" in value && nonNegativeInteger(value.attachmentCount)
+}
+
+function isAttachment(value: unknown): value is EmailAttachment {
+  if (!value || typeof value !== "object") return false
+  const file = value as Record<string, unknown>
+  return nonNegativeInteger(file.id) && file.id <= 2147483647 && nullableText(file.fileName) &&
+    typeof file.contentType === "string" && nonNegativeInteger(file.byteSize)
+}
+
+function isEmail(value: unknown): value is ProjectEmail {
+  if (!isEmailHeader(value)) return false
+  const detail = value as Record<string, unknown>
+  return addresses(detail.to) && addresses(detail.cc) && nullableText(detail.text) &&
+    Array.isArray(detail.attachments) && detail.attachments.every(isAttachment)
+}
+
 function isProject(value: unknown): value is Project {
   if (!value || typeof value !== "object") return false
   const project = value as Record<string, unknown>
@@ -34,7 +86,8 @@ async function vercelRequestId() {
   }
 }
 
-async function coreRequest(operation: ProjectOperation, path: string, body?: { name: string; description?: string | null }) {
+async function coreRequest(operation: ProjectOperation, path: string, body?: { name: string; description?: string | null },
+  options?: { limit?: number; signal?: AbortSignal }) {
   const trace = startCoreLog(operation, await vercelRequestId())
   const base = process.env.CORE_BASE_URL
   const key = process.env.CORE_INTERNAL_API_KEY
@@ -66,7 +119,8 @@ async function coreRequest(operation: ProjectOperation, path: string, body?: { n
       trace.finish({ status: 401, outcome: "rejected", reason: "missing_session_token" })
       return { status: 401 }
     }
-    signal = AbortSignal.timeout(6500)
+    signal = AbortSignal.timeout(operation === "inbox.download" ? 65_000 : 6500)
+    if (options?.signal) signal = AbortSignal.any([signal, options.signal])
     const response = await fetch(new URL(path, url), {
       method: operation === "projects.rename" ? "PATCH" : (body || operation === "projects.archive") ? "POST" : "GET",
       headers: {
@@ -81,6 +135,15 @@ async function coreRequest(operation: ProjectOperation, path: string, body?: { n
       signal,
     })
     const status = response.status
+    if (operation === "inbox.download") {
+      const disposition = response.headers.get("content-disposition")
+      const valid = status === 200 && response.body && disposition?.startsWith("attachment;")
+      trace.finish({ status, outcome: valid ? "succeeded" : status >= 400 && status < 500 ? "rejected" : "failed",
+        reason: valid ? undefined : response.ok ? "invalid_response" : "upstream_status" })
+      if (valid) return { status, download: response }
+      await response.body?.cancel().catch(() => undefined)
+      return { status }
+    }
     if (operation === "projects.archive" && status === 204) {
       trace.finish({ status, outcome: "succeeded" })
       return { status, valid: true }
@@ -92,11 +155,14 @@ async function coreRequest(operation: ProjectOperation, path: string, body?: { n
     if (payload === undefined) return { status, payload: null }
 
     const list = operation === "projects.list"
-    const valid = status === (operation === "projects.create" ? 201 : 200) && (list
-      ? Array.isArray(payload?.projects) && payload.projects.every(isProject)
-      : isProject(payload?.project))
+    const valid = status === (operation === "projects.create" ? 201 : 200) && (
+      operation === "inbox.list" ? Array.isArray(payload?.emails) && payload.emails.length <= (options?.limit ?? recentLimit)
+        && payload.emails.every(isEmailSummary)
+        && (payload.nextCursor === null || (typeof payload.nextCursor === "string" && cursorPattern.test(payload.nextCursor)))
+      : operation === "inbox.detail" ? isEmail(payload?.email)
+      : list ? Array.isArray(payload?.projects) && payload.projects.every(isProject) : isProject(payload?.project))
     if (valid) {
-      trace.finish({ status, outcome: "succeeded", project_id: list ? undefined : payload.project.id })
+      trace.finish({ status, outcome: "succeeded", project_id: list || operation.startsWith("inbox.") ? undefined : payload.project.id })
     } else {
       trace.finish({ status, outcome: status >= 400 && status < 500 ? "rejected" : "failed",
         reason: response.ok ? "invalid_response" : "upstream_status" })
@@ -126,13 +192,53 @@ export const listProjects = cache(async () => {
 })
 
 export async function getProject(id: string) {
-  if (!/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(id)) {
+  if (!uuid.test(id)) {
     return { kind: "missing" } as const
   }
   const { status, payload, valid } = await coreRequest("projects.read", "/projects/" + encodeURIComponent(id))
   if (status === 404 && payload?.code === "project_not_found") return { kind: "missing" } as const
   if (valid) return { kind: "ok", project: payload.project as Project } as const
   return { kind: "error", message: projectError(status) } as const
+}
+
+export async function getRecentProjectEmails(projectId: string) {
+  const result = await listProjectEmails(projectId, {}, recentLimit)
+  if (result.kind === "ok") return { kind: "ok", emails: result.emails } as const
+  if (result.kind === "hidden") return result
+  return { kind: "error" } as const
+}
+
+export async function listProjectEmails(projectId: string, { q, cursor }: { q?: string; cursor?: string }, limit = inboxLimit) {
+  if (!uuid.test(projectId)) return { kind: "hidden" } as const
+  const query = new URLSearchParams({ limit: String(limit) })
+  if (q) query.set("q", q)
+  if (cursor) query.set("cursor", cursor)
+  const { status, payload, valid } = await coreRequest("inbox.list", `/projects/${projectId}/emails?${query}`, undefined, { limit })
+  if (status === 401 || status === 403 || status === 404) return { kind: "hidden" } as const
+  if (status === 400 && cursor) return { kind: "invalid_page" } as const
+  if (!valid) return { kind: "error" } as const
+  const emails = (payload.emails as ProjectEmailSummary[]).map(({ id, subject, from, receivedAt, attachmentCount }) =>
+    ({ id, subject, from, receivedAt, attachmentCount }))
+  return { kind: "ok", emails, nextCursor: payload.nextCursor as string | null } as const
+}
+
+export async function getProjectEmail(projectId: string, emailId: string) {
+  if (!uuid.test(projectId) || !uuid.test(emailId)) return { kind: "hidden" } as const
+  const { status, payload, valid } = await coreRequest("inbox.detail", `/projects/${projectId}/emails/${emailId}`)
+  if (status === 401 || status === 403 || status === 404) return { kind: "hidden" } as const
+  if (!valid || payload.email.id !== emailId.toLowerCase()) return { kind: "error" } as const
+  const { id, subject, from, receivedAt, to, cc, text, attachments } = payload.email as ProjectEmail
+  return { kind: "ok", email: {
+    id, subject, from, receivedAt, to, cc, text,
+    attachments: attachments.map(({ id, fileName, byteSize, contentType }) => ({ id, fileName, byteSize, contentType })),
+  } } as const
+}
+
+export async function downloadProjectAttachment(projectId: string, emailId: string, part: string, signal: AbortSignal) {
+  if (!uuid.test(projectId) || !uuid.test(emailId) || !/^(0|[1-9]\d{0,9})$/.test(part) || Number(part) > 2147483647) {
+    return { status: 404 }
+  }
+  return coreRequest("inbox.download", `/projects/${projectId}/emails/${emailId}/attachments/${part}/download`, undefined, { signal })
 }
 
 export async function saveProject(input: { name: string; description: string | null }) {

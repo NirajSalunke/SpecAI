@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react"
 import { useWorkspace } from "../workspace-provider"
+import { WorkspaceTitle } from "../workspace-ui"
 
 export function ProjectHeading({ projectId, name }: { projectId: string; name: string }) {
   const heading = useRef<HTMLHeadingElement>(null)
@@ -14,5 +15,5 @@ export function ProjectHeading({ projectId, name }: { projectId: string; name: s
     }
   }, [focusProjectId, projectId, setFocusProjectId])
 
-  return <h1 ref={heading} tabIndex={-1} className="break-words text-[clamp(2.5rem,5vw,4.75rem)] leading-tight font-semibold tracking-[-.065em]">{name}</h1>
+  return <WorkspaceTitle ref={heading} tabIndex={-1}>{name}</WorkspaceTitle>
 }

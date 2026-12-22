@@ -3,14 +3,22 @@ import { createStore } from "zustand/vanilla"
 export function workspaceRoute(path: string) {
   if (/^\/workspace\/settings(?:\/|$)/.test(path)) return { section: "settings" } as const
   if (/^\/workspace\/account(?:\/|$)/.test(path)) return { section: "account" } as const
-  const match = /^\/workspace\/([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})$/i.exec(path)
-  return { section: "projects", projectId: match?.[1] } as const
+  const match = /^\/workspace\/([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12})(?:\/(settings|inbox)(?:\/([\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}))?)?\/?$/i.exec(path)
+  if (match?.[1]) {
+    const projectId = match[1].toLowerCase()
+    if (match[2]?.toLowerCase() === "inbox") return { section: "project", projectId, page: "inbox" } as const
+    if (match[2]?.toLowerCase() === "settings" && !match[3]) return { section: "project", projectId, page: "settings" } as const
+    if (!match[2]) return { section: "project", projectId } as const
+  }
+  return { section: "projects" } as const
 }
 
-type Project = { id: string; name: string; updatedAt: string }
+export type WorkspaceRoute = ReturnType<typeof workspaceRoute>
+export type ProjectPage = "settings" | "inbox"
+export type WorkspaceProject = { id: string; name: string; updatedAt: string; canChange?: boolean; canReadEmail?: boolean }
 export type WorkspaceSeed = {
   workspace: { id: string; name: string; imageUrl: string | null; role: "Owner" | "Member" | null; canCreateProject: boolean }
-  projects: Project[]
+  projects: WorkspaceProject[]
 }
 type Drawer = "workspace" | "project" | null
 
@@ -27,7 +35,7 @@ export function createWorkspaceStore(seed: WorkspaceSeed) {
     setFocusProjectId: (id: string | null) => void
     setDrawer: (drawer: Drawer, opener?: HTMLElement | null) => void
     reseed: (next: WorkspaceSeed) => void
-    upsertProject: (project: Project) => void
+    upsertProject: (project: WorkspaceProject) => void
   }>()((set, get) => ({
     ...seed,
     sidebarOpen: true,

@@ -1,10 +1,9 @@
 "use client"
 
 import Link from "next/link"
-import { usePathname } from "next/navigation"
 import { FoldersIcon, Settings2Icon } from "lucide-react"
 import { LinkPending } from "@/app/workspace/link-pending"
-import { workspaceRoute } from "@/src/stores/workspace-ui-store"
+import type { WorkspaceRoute } from "@/src/stores/workspace-ui-store"
 import { SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@workspace/ui/components/sidebar"
 
 const items = [
@@ -12,8 +11,7 @@ const items = [
   { title: "Settings", url: "/workspace/settings", section: "settings", icon: Settings2Icon },
 ]
 
-export function NavMain() {
-  const { section } = workspaceRoute(usePathname())
+export function NavMain({ section }: { section: WorkspaceRoute["section"] }) {
   const { setOpenMobile } = useSidebar()
   return (
     <SidebarGroup>

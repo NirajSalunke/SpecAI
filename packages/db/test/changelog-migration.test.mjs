@@ -8,6 +8,8 @@ import { migrate } from "drizzle-orm/postgres-js/migrator"
 import postgres from "postgres"
 import { checkProjectIsolation, scoped } from "./project-isolation.mjs"
 import { checkOwnerBootstrap } from "./rbac-owner-bootstrap.mjs"
+import { checkProjectInbox } from "./project-inbox.mjs"
+import { createProjectInboxRepository } from "../dist/project-inbox.repo.js"
 import { changelogSyncState } from "../dist/changelog.schema.js"
 import { syncChangelog } from "../dist/changelog.repo.js"
 import { createChangelogDeliveries } from "../dist/changelog-delivery.repo.js"
@@ -604,6 +606,10 @@ test("migration isolates a real core login and denies the Supabase API roles", a
         await ingestion.end({ timeout: 5 })
         await sql`drop role ${sql(ingestionLogin)}`
       }
+    })
+
+    await t.test("restricts project inbox reads to members with Email Read", async () => {
+      await checkProjectInbox(sql, core, createProjectInboxRepository(drizzle(core)))
     })
 
     const nextHead = "b".repeat(40)

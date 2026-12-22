@@ -1,23 +1,22 @@
 import { Skeleton } from "@workspace/ui/components/skeleton"
 import { workspacePageFrame } from "../workspace-skeletons"
+import { WorkspacePanel } from "../workspace-ui"
 
 export default function LoadingProject() {
   return <div data-workspace-loading role="status" aria-busy="true" className={workspacePageFrame}>
     <span className="sr-only">Loading project…</span>
     <div aria-hidden="true">
-      <Skeleton className="h-[clamp(3.125rem,6.25vw,5.9375rem)] w-72 max-w-full rounded-md motion-reduce:animate-none" />
-      <Skeleton className="mt-3 h-6 w-64 max-w-full rounded-md motion-reduce:animate-none" />
-      <div className="mt-7 flex flex-wrap gap-10 border-t border-border pt-5">
-        <Skeleton className="h-10 w-24 rounded-md motion-reduce:animate-none" />
-        <Skeleton className="h-10 w-24 rounded-md motion-reduce:animate-none" />
+      <div className="border-b border-border pb-5">
+        <Skeleton className="h-[calc(var(--workspace-title-size)*var(--workspace-title-leading))] w-72 max-w-full motion-reduce:animate-none" />
+        <Skeleton className="mt-2 h-5 w-64 max-w-full motion-reduce:animate-none" />
       </div>
-      <div className="mt-8 rounded-[var(--radius)] border border-border bg-card p-6">
-        <Skeleton className="h-6 w-44 max-w-full rounded-md motion-reduce:animate-none" />
-        <Skeleton className="mt-3 h-8 w-96 max-w-full rounded-md motion-reduce:animate-none" />
-      </div>
-      <div className="mt-8 rounded-[var(--radius)] border border-border bg-card p-6">
-        <Skeleton className="h-6 w-56 max-w-full rounded-md motion-reduce:animate-none" />
-      </div>
+      <WorkspacePanel className="mt-6 max-w-lg">
+        <Skeleton className="h-5 w-28 max-w-full motion-reduce:animate-none" />
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          <Skeleton className="h-10 w-24 max-w-full motion-reduce:animate-none" />
+          <Skeleton className="h-10 w-24 max-w-full motion-reduce:animate-none" />
+        </div>
+      </WorkspacePanel>
     </div>
   </div>
 }

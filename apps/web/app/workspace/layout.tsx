@@ -58,7 +58,10 @@ async function WorkspaceContent({ children }: { children: ReactNode }) {
     workspace: { id: orgId, name: organization?.name ?? "Workspace", imageUrl: organization?.imageUrl ?? null,
       role: access ? (access.permissions.owner ? "Owner" : "Member") : null,
       canCreateProject: Boolean(access?.permissions.workspace.includes("project:create")) },
-    projects: result.kind === "ok" ? result.projects.map(({ id, name, updatedAt }) => ({ id, name, updatedAt })) : [],
+    projects: result.kind === "ok" ? result.projects.map(({ id, name, updatedAt }) => ({
+      id, name, updatedAt, canChange: access?.permissions.projects[id]?.includes("project:change") ?? false,
+      canReadEmail: access?.permissions.projects[id]?.includes("project:email_read") ?? false,
+    })) : [],
   }
   return (
     <LandingShell>

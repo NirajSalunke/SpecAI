@@ -1,5 +1,6 @@
 import { createApp } from "./app.js"
 import { createAuthClient, createProjectsRouter } from "./projects.js"
+import { createInboxStorageReader } from "./project-inbox.js"
 import { createWorkspaceAccessRouter } from "./workspace-access.js"
 import { readEnv } from "./env.js"
 import { createLogger, errorFields } from "@workspace/logger"
@@ -8,6 +9,7 @@ import {
   createChangelogDeliveries,
   createChangelogReader,
   createProjectsRepository,
+  createProjectInboxRepository,
   syncChangelog,
 } from "@workspace/db"
 import {
@@ -44,7 +46,11 @@ const changelog =
 const delivery = createDelivery()
 const projects = connection && env.AUTH_SERVICE_URL && env.AUTH_INTERNAL_API_KEY
   ? createProjectsRouter(createProjectsRepository(connection.db),
-      createAuthClient(env.AUTH_SERVICE_URL, env.AUTH_INTERNAL_API_KEY, undefined, logger))
+      createAuthClient(env.AUTH_SERVICE_URL, env.AUTH_INTERNAL_API_KEY, undefined, logger), {
+        repository: createProjectInboxRepository(connection.db),
+        download: env.CORE_INBOX_SUPABASE_URL && env.CORE_INBOX_SUPABASE_SECRET_KEY
+          ? createInboxStorageReader(env.CORE_INBOX_SUPABASE_URL, env.CORE_INBOX_SUPABASE_SECRET_KEY) : undefined,
+      })
   : undefined
 const workspaceAccess = env.AUTH_SERVICE_URL && env.AUTH_INTERNAL_API_KEY
   ? createWorkspaceAccessRouter(env.AUTH_SERVICE_URL, env.AUTH_INTERNAL_API_KEY)

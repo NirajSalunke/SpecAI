@@ -1,5 +1,14 @@
 /* Scope the shared palette on html so portaled menus and dialogs inherit it. */
 html:has([data-workspace]) {
+  --workspace-sidebar-width: 15.5rem;
+  --workspace-rail-width: 3.75rem;
+  --workspace-header-height: 3.5rem;
+  --workspace-title-size: clamp(1.75rem, 1.4rem + 0.8vw, 2rem);
+  --workspace-title-leading: 1.2;
+  --workspace-panel-padding: clamp(1rem, 2.5vw, 1.5rem);
+  --workspace-selection: var(--mint);
+  --workspace-selection-ink: var(--mint-ink);
+  --workspace-motion-ease: cubic-bezier(.2, .8, .2, 1);
   --background: var(--paper);
   --foreground: var(--ink);
   --card: var(--sheet);
@@ -27,6 +36,57 @@ html:has([data-workspace]) {
   --sidebar-accent-foreground: var(--ink);
   --sidebar-border: var(--border);
   --sidebar-ring: var(--landing-focus);
+}
+
+[data-workspace] .workspace-title {
+  font-size: var(--workspace-title-size);
+  font-weight: 600;
+  line-height: var(--workspace-title-leading);
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+}
+
+[data-workspace] .workspace-panel {
+  padding: var(--workspace-panel-padding);
+  border: 1px solid var(--border);
+  border-radius: var(--landing-panel-radius);
+  background: var(--card);
+  color: var(--card-foreground);
+}
+
+:is([data-workspace], [data-workspace-sidebar][data-mobile="true"]) [data-slot="sidebar-menu-button"][aria-current="page"] {
+  background: var(--workspace-selection);
+  color: var(--workspace-selection-ink);
+  box-shadow: inset 2px 0 var(--pine);
+}
+
+.workspace-title:focus-visible,
+:is([data-workspace], [data-workspace-sidebar][data-mobile="true"]) [data-slot="sidebar-menu-button"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.workspace-skip-link {
+  position: fixed;
+  z-index: 120;
+  inset-block-start: 0.5rem;
+  inset-inline-start: 0.5rem;
+  padding: 0.65rem 0.9rem;
+  border: 2px solid var(--ring);
+  border-radius: var(--radius);
+  background: var(--sheet);
+  color: var(--ink);
+}
+.workspace-skip-link:not(:focus) { clip-path: inset(50%); }
+
+[data-workspace-sidebar][data-mobile="true"] {
+  max-inline-size: calc(100vw - 1rem);
+  transition-property: translate, opacity;
+  transition-duration: 180ms;
+  transition-timing-function: var(--workspace-motion-ease);
+}
+[data-workspace-sidebar][data-mobile="true"] :is([data-slot="sidebar-menu-button"], [data-slot="sidebar-group-action"]) {
+  min-block-size: 2.75rem;
 }
 
 html:has([data-workspace]) :is([data-slot="sidebar-header"], [data-slot="sidebar-footer"]) {
@@ -61,11 +121,41 @@ html:has([data-workspace]) [data-workspace-avatar-tint="1"] { background: var(--
 html:has([data-workspace]) [data-workspace-avatar-tint="2"] { background: var(--apricot); color: var(--amber); }
 
 [data-workspace-progress] { visibility: hidden; transform: scaleX(.35); transform-origin: left; }
+
+.project-inbox { container-type: inline-size; }
+.inbox-panes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  height: max(23rem, calc(100dvh - var(--workspace-header-height)));
+}
+.inbox-panes [data-inbox-list],
+.inbox-panes[data-message-open] [data-inbox-reader],
+.inbox-panes [data-inbox-back] { display: flex; }
+.inbox-panes [data-inbox-reader],
+.inbox-panes[data-message-open] [data-inbox-list],
+.inbox-panes [data-inbox-jump] { display: none; }
+
+@container (min-width: 46rem) {
+  .inbox-panes { grid-template-columns: minmax(17rem, 22rem) minmax(0, 1fr); }
+  .inbox-panes[data-message-open] [data-inbox-list],
+  .inbox-panes [data-inbox-reader] { display: flex; }
+  .inbox-panes [data-inbox-list] { border-inline-end: 1px solid var(--border); }
+  .inbox-panes [data-inbox-back] { display: none; }
+  .inbox-panes [data-inbox-jump] { display: inline-flex; }
+}
+
 [data-workspace]:has([data-workspace-loading], [data-workspace-nav-pending]) [data-workspace-progress] {
   visibility: visible;
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .workspace-sidebar-navigation {
+    animation: workspace-navigation-in 160ms var(--workspace-motion-ease) both;
+  }
+  @keyframes workspace-navigation-in {
+    from { opacity: .65; }
+    to { opacity: 1; }
+  }
   [data-workspace]:has([data-workspace-loading], [data-workspace-nav-pending]) [data-workspace-progress] {
     animation: workspace-progress .9s ease-out both;
   }
@@ -76,9 +166,16 @@ html:has([data-workspace]) [data-workspace-avatar-tint="2"] { background: var(--
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-workspace] [data-slot^="sidebar"], [data-workspace-sidebar] {
+  [data-workspace] [data-slot^="sidebar"], [data-workspace-sidebar][data-mobile="true"], .workspace-sidebar-overlay,
+  html:has([data-workspace]) :is([data-workspace-popup], [data-slot="alert-dialog-overlay"], [data-slot="drawer-overlay"]) {
     transition: none;
     animation: none;
   }
-  html:has([data-workspace]) [data-workspace-popup] { animation: none; }
+}
+
+@media (forced-colors: active) {
+  :is([data-workspace], [data-workspace-sidebar][data-mobile="true"]) [data-slot="sidebar-menu-button"][aria-current="page"] {
+    border-inline-start: 2px solid Highlight;
+  }
+  [data-workspace] :is([data-email-row], [data-workspace-sidebar-trigger]):focus-visible { outline: 2px solid Highlight; }
 }

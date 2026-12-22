@@ -5,7 +5,8 @@ import { WorkspaceProjectsHeading } from "./workspace-transition"
 import { CreateProject } from "./create-project"
 import { listProjects } from "./projects-check"
 import { getWorkspaceAccess } from "./rbac-check"
-import { RetryProjects, WorkspaceGreeting } from "./workspace-shell"
+import { RetryProjects } from "./workspace-shell"
+import { WorkspaceErrorNotice } from "./workspace-ui"
 
 export default async function WorkspacePage() {
   const { orgId } = await auth()
@@ -15,31 +16,28 @@ export default async function WorkspacePage() {
 
   return (
     <div className="@container mx-auto w-full max-w-[88rem] px-5 py-6 sm:px-8 lg:px-10 xl:py-8">
-      <div className="pb-5 sm:pb-6">
-        <WorkspaceGreeting />
-        <p className="mt-2 text-base text-muted-ink">Here are the projects in your workspace.</p>
-      </div>
-      <section aria-labelledby="workspace-projects" className="border-t border-border pt-4">
-        <div className="mb-4 flex min-h-11 flex-wrap items-center justify-between gap-3">
-          <WorkspaceProjectsHeading key={crypto.randomUUID()} orgId={orgId} failed={result.kind === "error" || !access} />
+      <section aria-labelledby="workspace-projects">
+        <div className="mb-5 flex min-h-11 flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
+          <div>
+            <WorkspaceProjectsHeading key={crypto.randomUUID()} orgId={orgId} failed={result.kind === "error" || !access} />
+            {access && result.kind === "ok" && result.projects.length > 0 &&
+              <p className="mt-1 text-sm text-muted-ink">{result.projects.length} {result.projects.length === 1 ? "project" : "projects"} available</p>}
+          </div>
           {canCreate && result.kind === "ok" && result.projects.length > 0 && <CreateProject orgId={orgId} />}
         </div>
         {result.kind === "error" ? (
-          <div role="alert" className="grid min-h-48 content-center justify-items-start gap-3 rounded-landing-panel border border-border bg-sheet p-6">
-            <p className="font-semibold">Couldn’t load projects</p>
-            <p className="text-sm text-muted-ink">{result.message}</p>
+          <WorkspaceErrorNotice title="Couldn’t load projects" description={result.message}>
             <RetryProjects />
-          </div>
+          </WorkspaceErrorNotice>
         ) : !access ? (
-          <div role="alert" className="grid min-h-48 content-center justify-items-start gap-3 rounded-landing-panel border border-border bg-sheet p-6">
-            <p className="font-semibold">Couldn’t load workspace permissions</p>
+          <WorkspaceErrorNotice title="Couldn’t load workspace permissions">
             <RetryProjects />
-          </div>
+          </WorkspaceErrorNotice>
         ) : result.projects.length === 0 ? (
           <div className="relative isolate overflow-hidden rounded-landing-panel border border-border bg-sheet motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
             <div className="flex min-h-[17rem] flex-col items-start justify-center px-6 py-8 sm:px-9 md:relative md:z-10 md:max-w-[65%]">
               <FolderPlus aria-hidden="true" className="mb-4 size-6 text-pine" />
-              <h3 className="text-[clamp(1.65rem,3vw,2.25rem)] font-semibold tracking-[-.05em]">No projects yet</h3>
+              <h2 className="text-xl font-semibold tracking-tight">No projects yet</h2>
               <p className="mt-2 max-w-[37ch] text-sm leading-relaxed text-muted-ink">
                 {canCreate ? "Create a project to give your team one place to organize its work." : "Projects will appear here once you have access."}
               </p>

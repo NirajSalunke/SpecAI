@@ -48,10 +48,14 @@ test("upsert replaces an existing project id and inserts a new one", () => {
   assert.deepEqual(store.getState().projects, [updated, added])
 })
 
-test("project details keep Projects active and Settings has its own route", () => {
+test("project details have a dedicated sidebar context", () => {
   const projectId = "b5e619a6-e463-46df-b192-1464adb27a3d"
   assert.equal(workspaceRoute("/workspace").section, "projects")
-  assert.deepEqual(workspaceRoute("/workspace/" + projectId), { section: "projects", projectId })
+  assert.deepEqual(workspaceRoute("/workspace/" + projectId), { section: "project", projectId })
+  assert.deepEqual(workspaceRoute("/workspace/" + projectId.toUpperCase() + "/"), { section: "project", projectId })
+  assert.deepEqual(workspaceRoute("/workspace/" + projectId + "/settings"), { section: "project", projectId, page: "settings" })
+  assert.deepEqual(workspaceRoute("/workspace/" + projectId + "/inbox"), { section: "project", projectId, page: "inbox" })
+  assert.deepEqual(workspaceRoute("/workspace/" + projectId + "/inbox/" + projectId), { section: "project", projectId, page: "inbox" })
   assert.equal(workspaceRoute("/workspace/settings/members").section, "settings")
   assert.equal(workspaceRoute("/workspace/settings").section, "settings")
   assert.equal(workspaceRoute("/workspace/account").section, "account")
