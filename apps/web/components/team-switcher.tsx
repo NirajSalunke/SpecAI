@@ -4,7 +4,6 @@ import { useOrganizationList } from "@clerk/nextjs"
 import { useRef, useState } from "react"
 import { CheckIcon, ChevronsUpDownIcon, LoaderCircle, PlusIcon } from "lucide-react"
 import { initials } from "@/app/workspace/profile-summary"
-import { roleLabel } from "@/src/stores/workspace-ui-store"
 import { useWorkspaceTransition } from "@/app/workspace/workspace-transition"
 import { useWorkspace } from "@/app/workspace/workspace-provider"
 import { Avatar, AvatarFallback, AvatarImage } from "@workspace/ui/components/avatar"
@@ -32,6 +31,7 @@ function WorkspaceAvatar({ name, imageUrl, id }: { name: string; imageUrl?: stri
 
 export function TeamSwitcher() {
   const workspace = useWorkspace(state => state.workspace)
+  const activeRoleLabel = workspace.role ?? "Access unavailable"
   const setDrawer = useWorkspace(state => state.setDrawer)
   const { isMobile, setOpenMobile, state } = useSidebar()
   const compact = !isMobile && state === "collapsed"
@@ -103,7 +103,7 @@ export function TeamSwitcher() {
               : <WorkspaceAvatar id={workspace.id} name={workspace.name} imageUrl={workspace.imageUrl} />}
             <div className="grid min-w-0 flex-1 text-left text-sm leading-tight">
               <span className="truncate font-medium">{switching ? "Switching…" : workspace.name}</span>
-              <span className="truncate text-xs">{workspace.role}</span>
+              <span className="truncate text-xs">{activeRoleLabel}</span>
             </div>
             <ChevronsUpDownIcon className="ml-auto" aria-hidden="true" />
           </DropdownMenuTrigger>
@@ -115,13 +115,14 @@ export function TeamSwitcher() {
               <div className="max-h-60 overflow-y-auto overscroll-contain">
                 {!isLoaded || userMemberships.isLoading ? <Skeleton className="mx-2 my-1 h-12 motion-reduce:animate-none" /> : null}
                 {userMemberships.isError && <DropdownMenuItem closeOnClick={false} onClick={() => void userMemberships.revalidate()}>Couldn’t load workspaces. Retry</DropdownMenuItem>}
-                {userMemberships.data?.map(({ organization, role }) => (
+                {userMemberships.data?.map(({ organization }) => (
                   <DropdownMenuItem key={organization.id} disabled={switching} className="min-h-12 gap-2 px-2 py-1"
                     onClick={() => void switchWorkspace(organization.id, organization.name)}>
                     <WorkspaceAvatar id={organization.id} name={organization.name} imageUrl={organization.imageUrl} />
                     <span className="grid min-w-0 flex-1">
                       <span className="truncate font-medium">{organization.name}</span>
-                      <span className="truncate text-xs text-muted-foreground">{roleLabel(role)}</span>
+                      {organization.id === workspace.id &&
+                        <span className="truncate text-xs text-muted-foreground">{activeRoleLabel}</span>}
                     </span>
                     {switching && switchingId === organization.id
                       ? <LoaderCircle className="size-4 shrink-0 motion-safe:animate-spin" aria-label="Switching" />

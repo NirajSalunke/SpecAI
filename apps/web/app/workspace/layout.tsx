@@ -56,7 +56,7 @@ async function WorkspaceContent({ children }: { children: ReactNode }) {
   ])
   const seed: WorkspaceSeed = {
     workspace: { id: orgId, name: organization?.name ?? "Workspace", imageUrl: organization?.imageUrl ?? null,
-      role: access?.permissions.owner ? "Owner" : "Member",
+      role: access ? (access.permissions.owner ? "Owner" : "Member") : null,
       canCreateProject: Boolean(access?.permissions.workspace.includes("project:create")) },
     projects: result.kind === "ok" ? result.projects.map(({ id, name, updatedAt }) => ({ id, name, updatedAt })) : [],
   }

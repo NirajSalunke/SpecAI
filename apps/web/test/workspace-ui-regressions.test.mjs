@@ -103,6 +103,27 @@ test("project page uses Core's intake alias and copies only that address", async
   assert.ok(!nodes(missing).some(node => node.type === "Button"))
 })
 
+test("Projects waits for workspace permissions before displaying the empty state", async () => {
+  let access
+  const { default: WorkspacePage } = load("apps/web/app/workspace/page.tsx", {
+    "@clerk/nextjs/server": { auth: async () => ({ orgId: "org_fixture" }) },
+    "./workspace-transition": { WorkspaceProjectsHeading: "WorkspaceProjectsHeading" },
+    "./create-project": { CreateProject: "CreateProject" },
+    "./projects-check": { listProjects: async () => ({ kind: "ok", projects: [] }) },
+    "./rbac-check": { getWorkspaceAccess: async () => access },
+    "./workspace-shell": { RetryProjects: "RetryProjects", WorkspaceGreeting: "WorkspaceGreeting" },
+  })
+  const unavailable = await WorkspacePage()
+  assert.match(copy(unavailable), /Couldn’t load workspace permissions/)
+  assert.ok(nodes(unavailable).some(node => node.type === "RetryProjects"))
+  assert.equal(nodes(unavailable).find(node => node.type === "WorkspaceProjectsHeading").props.failed, true)
+
+  access = { permissions: { owner: true, workspace: ["project:create"] } }
+  const ready = await WorkspacePage()
+  assert.ok(nodes(ready).some(node => node.type === "CreateProject"))
+  assert.equal(nodes(ready).find(node => node.type === "WorkspaceProjectsHeading").props.failed, false)
+})
+
 test("workspace picker shows creation only after both lists load empty, and retries failed lists", async () => {
   const hooks = mockHooks()
   let membershipRetries = 0
@@ -285,19 +306,28 @@ test("workspace drawer retries activation with the same workspace ID", async () 
 test("workspace drawer waits for the desktop switcher menu to close", () => {
   const hooks = mockHooks()
   const calls = []
-  const store = { workspace: { name: "Example", id: "org_example", role: "Admin" }, setDrawer: (...args) => calls.push(args) }
+  const store = { workspace: { name: "Example", id: "org_example", role: "Owner" }, setDrawer: (...args) => calls.push(args) }
   const { TeamSwitcher } = load("apps/web/components/team-switcher.tsx", {
     react: { ...hooks.react, useTransition: () => [false, () => {}] },
-    "@clerk/nextjs": { useOrganizationList: () => ({ isLoaded: true, userMemberships: {} }) },
+    "@clerk/nextjs": { useOrganizationList: () => ({ isLoaded: true, userMemberships: { data: [
+      { role: "org:admin", organization: { id: "org_example", name: "Example" } },
+      { role: "org:admin", organization: { id: "org_other", name: "Other" } },
+    ] } }) },
     "next/navigation": { useRouter: () => ({}) },
     "@/app/workspace/profile-summary": {},
     "@/app/workspace/workspace-transition": { useWorkspaceTransition: () => ({}) },
-    "@/src/stores/workspace-ui-store": {},
     "@/app/workspace/workspace-provider": { useWorkspace: select => select(store) },
     "@workspace/ui/components/sidebar": { useSidebar: () => ({ isMobile: false, state: "expanded" }), SidebarMenuButton: "SidebarMenuButton" },
   })
   const tree = hooks.render(TeamSwitcher, {})
   const elements = nodes(tree)
+  assert.equal(copy(elements.find(node => node.type === "DropdownMenuTrigger")), "ExampleOwner")
+  const labels = elements.filter(node => node.type === "DropdownMenuItem").map(copy)
+  assert.deepEqual(labels, ["ExampleOwner", "Other", "Create workspace"])
+  store.workspace.role = null
+  const unavailable = nodes(hooks.render(TeamSwitcher, {}))
+  assert.equal(copy(unavailable.find(node => node.type === "DropdownMenuTrigger")), "ExampleAccess unavailable")
+  assert.equal(copy(unavailable.find(node => node.type === "DropdownMenuItem")), "ExampleAccess unavailable")
   const opener = { isConnected: true }
   elements.find(node => node.type === "DropdownMenuTrigger").props.render.props.ref.current = opener
   const item = elements.find(node => node.type === "DropdownMenuItem" && copy(node) === "Create workspace")

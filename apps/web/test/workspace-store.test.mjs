@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { createWorkspaceStore, roleLabel, workspaceRoute } from "../src/stores/workspace-ui-store.ts"
+import { createWorkspaceStore, workspaceRoute } from "../src/stores/workspace-ui-store.ts"
 
 const project = { id: "p1", name: "Release plan", updatedAt: "2026-12-12T00:00:00Z" }
 const seed = (id, projects = []) => ({ workspace: { id, name: id, imageUrl: null, role: "Owner", canCreateProject: true }, projects })
@@ -46,12 +46,6 @@ test("upsert replaces an existing project id and inserts a new one", () => {
   store.getState().upsertProject(updated)
   store.getState().upsertProject(added)
   assert.deepEqual(store.getState().projects, [updated, added])
-})
-
-test("labels known roles and keeps unfamiliar roles neutral", () => {
-  for (const role of ["admin", "org:admin"]) assert.equal(roleLabel(role), "Admin")
-  for (const role of ["member", "org:member"]) assert.equal(roleLabel(role), "Member")
-  for (const role of [null, undefined, "org:custom"]) assert.equal(roleLabel(role), "Workspace access")
 })
 
 test("project details keep Projects active and Settings has its own route", () => {
