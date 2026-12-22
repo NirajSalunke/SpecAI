@@ -4,7 +4,8 @@
     "build": { "outputs": ["dist/**"] },
     "dev": {
       "dependsOn": ["build"],
-      "env": ["PORT_INGESTION", "LOG_ENV", "LOG_LEVEL", "LOG_FORMAT"]
+      "env": ["PORT_INGESTION", "LOG_ENV", "LOG_LEVEL", "LOG_FORMAT", "INGESTION_DATABASE_URL",
+        "RESEND_WEBHOOK_SECRET", "RESEND_API_KEY", "INGESTION_SUPABASE_URL", "INGESTION_SUPABASE_SECRET_KEY"]
     }
   }
 }

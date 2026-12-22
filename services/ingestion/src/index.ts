@@ -1,10 +1,21 @@
 import { createLogger, errorFields } from "@workspace/logger"
+import { connectDatabase, createEmailIngestionRepository } from "@workspace/db"
 import { createApp } from "./app.js"
 import { readEnv } from "./env.js"
+import { createResendCapture } from "./resend.js"
 
 const env = readEnv(process.env, { local: process.argv.includes("--local") })
 const logger = createLogger({ service: "ingestion", ...env.logging })
-const server = createApp(logger).listen(env.port, "0.0.0.0", () => {
+const connection = env.resend && connectDatabase(env.resend.databaseUrl)
+const resend = env.resend &&
+  connection && {
+    signingSecret: env.resend.signingSecret,
+    capture: createResendCapture(
+      createEmailIngestionRepository(connection.db),
+      env.resend
+    ),
+  }
+const server = createApp(logger, resend).listen(env.port, "0.0.0.0", () => {
   logger.log({
     event: "startup",
     level: "info",
@@ -27,6 +38,14 @@ function shutdown() {
   deadline.unref()
   server.close((error) => {
     clearTimeout(deadline)
+    void connection?.close().catch(() => {
+      logger.log({
+        event: "shutdown",
+        level: "error",
+        fields: { outcome: "failed", reason: "database_close_failed" },
+      })
+      process.exitCode = 1
+    })
     if (error) {
       logger.log({
         event: "shutdown",

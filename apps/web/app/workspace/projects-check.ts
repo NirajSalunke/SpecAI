@@ -10,6 +10,7 @@ export type Project = {
   id: string
   name: string
   description: string | null
+  emailAddress?: string | null
   createdAt: string
   updatedAt: string
 }
@@ -19,6 +20,7 @@ function isProject(value: unknown): value is Project {
   const project = value as Record<string, unknown>
   return typeof project.id === "string" && typeof project.name === "string" &&
     (project.description === null || typeof project.description === "string") &&
+    (project.emailAddress == null || typeof project.emailAddress === "string") &&
     typeof project.createdAt === "string" && Number.isFinite(Date.parse(project.createdAt)) &&
     typeof project.updatedAt === "string" && Number.isFinite(Date.parse(project.updatedAt))
 }

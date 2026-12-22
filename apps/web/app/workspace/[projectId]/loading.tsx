@@ -12,6 +12,10 @@ export default function LoadingProject() {
         <Skeleton className="h-10 w-24 rounded-md motion-reduce:animate-none" />
       </div>
       <div className="mt-8 rounded-[var(--radius)] border border-border bg-card p-6">
+        <Skeleton className="h-6 w-44 max-w-full rounded-md motion-reduce:animate-none" />
+        <Skeleton className="mt-3 h-8 w-96 max-w-full rounded-md motion-reduce:animate-none" />
+      </div>
+      <div className="mt-8 rounded-[var(--radius)] border border-border bg-card p-6">
         <Skeleton className="h-6 w-56 max-w-full rounded-md motion-reduce:animate-none" />
       </div>
     </div>
