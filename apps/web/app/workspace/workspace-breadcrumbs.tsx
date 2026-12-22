@@ -9,36 +9,36 @@ const labels = {
   project: "Project unavailable",
 }
 
-export function WorkspaceBreadcrumbs({ section, project, projectPage }: {
+export function WorkspaceBreadcrumbs({ section, project, projectPage, owner }: {
   section: WorkspaceRoute["section"]
   project?: WorkspaceProject
   projectPage?: ProjectPage
+  owner?: boolean
 }) {
   const current = !project ? labels[section]
     : projectPage === "inbox" ? project.canReadEmail ? "Inbox" : labels.project
     : projectPage === "settings" ? project.canChange ? "Project settings" : labels.project
-    : "Overview"
+    : projectPage === "access" ? owner ? "Project access" : labels.project
+    : project.name
   return (
     <Breadcrumb className="min-w-0">
       <BreadcrumbList className="flex-nowrap text-sm">
         {section === "project" && <>
-          <BreadcrumbItem className="shrink-0">
+          <BreadcrumbItem className="hidden shrink-0 sm:inline-flex">
             <BreadcrumbLink render={<Link href="/workspace" />}>Projects</BreadcrumbLink>
           </BreadcrumbItem>
-          <BreadcrumbSeparator />
+          <BreadcrumbSeparator className="hidden sm:inline-flex" />
         </>}
-        {project && <>
+        {project && projectPage && <>
           <BreadcrumbItem className="min-w-0">
-            {projectPage
-              ? <BreadcrumbLink className="truncate" title={project.name} render={<Link href={`/workspace/${project.id}`} />}>
-                {project.name}
-              </BreadcrumbLink>
-              : <span className="truncate" title={project.name}>{project.name}</span>}
+            <BreadcrumbLink className="truncate" title={project.name} render={<Link href={`/workspace/${project.id}`} />}>
+              {project.name}
+            </BreadcrumbLink>
           </BreadcrumbItem>
           <BreadcrumbSeparator />
         </>}
-        <BreadcrumbItem className="min-w-0">
-          <BreadcrumbPage className="truncate">{current}</BreadcrumbPage>
+        <BreadcrumbItem className={project && projectPage ? "min-w-0 max-w-[65%] shrink-0" : "min-w-0"}>
+          <BreadcrumbPage className="truncate font-medium" title={current}>{current}</BreadcrumbPage>
         </BreadcrumbItem>
       </BreadcrumbList>
     </Breadcrumb>

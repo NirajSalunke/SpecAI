@@ -64,6 +64,76 @@ function copy(value) {
   return typeof value === "string" ? value : value?.props ? copy(value.props.children) : ""
 }
 
+test("workspace search groups visible projects and permission-gated destinations", () => {
+  const { workspaceSearchGroups, matchesWorkspaceSearch, workspaceContentGroups } = load("apps/web/app/workspace/workspace-search-results.ts")
+  const projects = [
+    { id: "alpha", name: "Café Launch", canReadEmail: true, canChange: false },
+    { id: "beta", name: "Beta", canReadEmail: false, canChange: true },
+  ]
+  const member = workspaceSearchGroups(projects, false)
+  assert.deepEqual(member.map(group => group.label), ["Projects", "Pages"])
+  const pages = member[1].items
+  assert.ok(pages.some(item => item.href === "/workspace/alpha/inbox"))
+  assert.ok(pages.some(item => item.href === "/workspace/beta/settings"))
+  assert.ok(!pages.some(item => item.href === "/workspace/beta/inbox" || item.href === "/workspace/alpha/settings"))
+  assert.ok(!pages.some(item => item.href.includes("?view=") || item.href.endsWith("/access")))
+  assert.deepEqual(pages.filter(item => matchesWorkspaceSearch(item, "  inbox  cafe ")).map(item => item.href), ["/workspace/alpha/inbox"])
+  const owner = workspaceSearchGroups(projects, true)[1].items
+  assert.ok(owner.some(item => item.href === "/workspace/alpha/access"))
+  assert.ok(owner.some(item => item.href === "/workspace/settings?view=roles"))
+  assert.ok(!owner.some(item => item.href === "/workspace/beta/inbox"))
+  assert.ok(!workspaceSearchGroups([], false).flatMap(group => group.items).some(item => item.href.includes("/alpha")))
+  const content = workspaceContentGroups([
+    { kind: "email", id: "one", label: "Same subject", projectId: "alpha", projectName: "Café Launch" },
+    { kind: "email", id: "two", label: "Same subject", projectId: "beta", projectName: "Beta" },
+    { kind: "attachment", id: "two:3", emailId: "two", partIndex: 3, label: "report.pdf", projectId: "beta", projectName: "Beta" },
+  ])
+  assert.deepEqual(content.map(group => group.items.map(item => item.href)), [
+    ["/workspace/alpha/inbox/one", "/workspace/beta/inbox/two"],
+    ["/workspace/beta/inbox/two#attachment-3"],
+  ])
+})
+
+test("workspace search proxy binds the requested workspace to Clerk and returns only search fields", async t => {
+  const originalBase = process.env.CORE_BASE_URL
+  const originalKey = process.env.CORE_INTERNAL_API_KEY
+  process.env.CORE_BASE_URL = "https://core.example.test"
+  process.env.CORE_INTERNAL_API_KEY = "test".repeat(8)
+  t.after(() => {
+    if (originalBase === undefined) delete process.env.CORE_BASE_URL
+    else process.env.CORE_BASE_URL = originalBase
+    if (originalKey === undefined) delete process.env.CORE_INTERNAL_API_KEY
+    else process.env.CORE_INTERNAL_API_KEY = originalKey
+  })
+  const id = "b5e619a6-e463-46df-b192-1464adb27a3d"
+  const fetches = []
+  const logs = []
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    fetches.push([url.href, options])
+    return Response.json({ results: [{ kind: "project", id, label: "Launch", storagePath: "private" }] })
+  })
+  const { searchWorkspace } = load("apps/web/app/workspace/projects-check.ts", {
+    "server-only": {},
+    "@workspace/logger": { errorFields: error => ({ error: String(error) }) },
+    "@clerk/nextjs/server": { auth: async () => ({ userId: "user_one", orgId: "org_one", getToken: async () => "token" }) },
+    "next/headers": { headers: async () => new Headers() },
+    "@/src/server/core-logging": { startCoreLog: () => ({ requestId: "request", finish: fields => logs.push(fields) }) },
+  })
+  const { GET } = load("apps/web/app/api/workspace/search/route.ts", {
+    "@/app/workspace/projects-check": { searchWorkspace },
+  })
+  const search = query => GET(new Request("https://spec.example.test/api/workspace/search?" + query))
+  assert.equal((await search("q=Launch&org=org_other")).status, 403)
+  assert.equal((await search("q=Launch&q=Other")).status, 400)
+  assert.equal(fetches.length, 0)
+  const result = await search("q=Launch&org=org_one")
+  assert.equal(result.status, 200, JSON.stringify(logs))
+  assert.equal(result.headers.get("cache-control"), "private, no-store")
+  assert.deepEqual(await result.json(), { results: [{ kind: "project", id, label: "Launch" }] })
+  assert.equal(fetches[0][0], "https://core.example.test/projects/search?q=Launch")
+  assert.equal(fetches[0][1].headers.Authorization, "Bearer token")
+})
+
 test("project switching updates navigation, breadcrumbs and workspace scope together", async () => {
   const alpha = { id: "b5e619a6-e463-46df-b192-1464adb27a3d", name: "Alpha", updatedAt: "" }
   const beta = { id: "43ac244a-7365-49ec-96ee-f219169d4e71", name: "Beta", updatedAt: "" }
@@ -72,13 +142,16 @@ test("project switching updates navigation, breadcrumbs and workspace scope toge
   const useWorkspace = selector => selector(store.getState())
   const sidebarEvents = []
   let pathname = "/workspace/" + alpha.id
+  const shellHooks = mockHooks()
   const { WorkspaceShell } = load("apps/web/app/workspace/workspace-shell.tsx", {
+    react: shellHooks.react,
     "@/components/app-sidebar": { AppSidebar: "AppSidebar" },
     "@/src/stores/workspace-ui-store": { workspaceRoute },
     "./workspace-breadcrumbs": { WorkspaceBreadcrumbs: "WorkspaceBreadcrumbs" },
     "./workspace-provider": { useWorkspace },
     "./create-workspace": { WorkspaceDrawer: "WorkspaceDrawer" },
     "./create-project": { ProjectDrawer: "ProjectDrawer" },
+    "./workspace-search": { WorkspaceSearch: "WorkspaceSearch" },
     "../auth/auth-theme": { AuthTheme: "AuthTheme" },
     "next/navigation": { usePathname: () => pathname },
   })
@@ -96,29 +169,38 @@ test("project switching updates navigation, breadcrumbs and workspace scope toge
   }
   const { NavProject } = load("apps/web/components/nav-project.tsx", sidebarMocks)
   function render() {
-    const shell = nodes(WorkspaceShell({}))
+    const shell = nodes(shellHooks.render(WorkspaceShell, {}))
     const sidebar = nodes(AppSidebar(shell.find(node => node.type === "AppSidebar").props))
     const crumbs = WorkspaceBreadcrumbs(shell.find(node => node.type === "WorkspaceBreadcrumbs").props)
     assert.ok(sidebar.some(node => node.type === "TeamSwitcher"))
     assert.ok(sidebar.some(node => node.type === "NavUser"))
-    return { sidebar, crumbs, project: sidebar.find(node => node.type === "NavProject")?.props.project }
+    const sidebarState = shell.find(node => node.type === "SidebarProvider").props
+    return { sidebar, crumbs, sidebarState, project: sidebar.find(node => node.type === "NavProject")?.props.project }
   }
 
   const first = render()
-  assert.match(copy(first.crumbs), /ProjectsAlphaOverview/)
+  assert.match(copy(first.crumbs), /^ProjectsAlpha$/)
   assert.equal(first.sidebar.some(node => node.type === "NavProjects"), false)
   const alphaItems = nodes(NavProject({ project: first.project }))
   const links = alphaItems.flatMap(node => node.props.render?.props?.href ? [node.props.render.props] : [])
   assert.deepEqual(links.filter(link => link["aria-current"] === "page").map(link => link.href), [pathname])
-  assert.ok(links.some(link => link.href === "/workspace/settings?project=" + alpha.id + "#members-roles"))
+  assert.ok(links.some(link => link.href === "/workspace/" + alpha.id + "/access"))
+  pathname += "/access"
+  assert.match(copy(render().crumbs), /ProjectsAlphaProject access/)
+  assert.deepEqual(nodes(NavProject({ project: first.project, projectPage: "access" }))
+    .map(node => node.props.render?.props)
+    .filter(props => props?.["aria-current"] === "page").map(props => props.href), [pathname])
+  pathname = "/workspace/" + alpha.id
+  assert.match(copy(render().crumbs), /^ProjectsAlpha$/)
+  assert.equal(alphaItems.filter(node => node.type === "DropdownMenuTrigger").length, 1)
   const betaLink = links.find(link => link.href === "/workspace/" + beta.id)
   betaLink.onNavigate()
   assert.deepEqual(sidebarEvents, [false])
   pathname = betaLink.href
-  assert.match(copy(render().crumbs), /ProjectsBetaOverview/)
+  assert.match(copy(render().crumbs), /^ProjectsBeta$/)
 
   store.getState().reseed({ workspace, projects: [alpha, { ...beta, name: "Renamed", canChange: true, canReadEmail: true }] })
-  assert.match(copy(render().crumbs), /ProjectsRenamedOverview/)
+  assert.match(copy(render().crumbs), /^ProjectsRenamed$/)
   pathname += "/settings"
   const settings = render()
   assert.match(copy(settings.crumbs), /ProjectsRenamedProject settings/)
@@ -127,10 +209,24 @@ test("project switching updates navigation, breadcrumbs and workspace scope toge
     .filter(props => props?.["aria-current"] === "page")
   assert.deepEqual(active.map(props => props.href), [pathname])
   pathname = "/workspace/" + beta.id + "/inbox/" + alpha.id
+  assert.equal(render().sidebarState.open, false)
+  render().sidebarState.onOpenChange(true)
+  pathname = "/workspace/" + beta.id + "/inbox"
+  assert.equal(render().sidebarState.open, true)
   assert.match(copy(render().crumbs), /ProjectsRenamedInbox/)
   assert.deepEqual(nodes(NavProject({ project: render().project, projectPage: "inbox" }))
     .map(node => node.props.render?.props)
     .filter(props => props?.["aria-current"] === "page").map(props => props.href), ["/workspace/" + beta.id + "/inbox"])
+  pathname = "/workspace/" + beta.id
+  assert.equal(render().sidebarState.open, true)
+  render().sidebarState.onOpenChange(false)
+  pathname += "/inbox"
+  assert.equal(render().sidebarState.open, false)
+  render().sidebarState.onOpenChange(true)
+  pathname = "/workspace/" + beta.id
+  assert.equal(render().sidebarState.open, false)
+  pathname += "/inbox"
+  assert.equal(render().sidebarState.open, false)
   const nextWorkspace = { id: "org_two", name: "Two", role: "Member" }
   const handoff = []
   const { TeamSwitcher } = load("apps/web/components/team-switcher.tsx", {
@@ -163,7 +259,10 @@ test("project switching updates navigation, breadcrumbs and workspace scope toge
   pathname = "/workspace"
   assert.ok(render().sidebar.some(node => node.type === "NavProjects"))
   pathname = "/workspace/" + alpha.id
-  assert.ok(!copy(NavProject({ project: render().project })).includes("Project access"))
+  const single = NavProject({ project: render().project })
+  assert.ok(copy(single).includes("Alpha"))
+  assert.ok(!nodes(single).some(node => node.type === "DropdownMenuTrigger"))
+  assert.doesNotMatch(copy(single), /Project access|Project settings/)
   assert.ok(!copy(NavProject({ project: render().project })).includes("Inbox"))
 })
 
@@ -197,10 +296,13 @@ test("overview keeps intake, recent email, settings and access permissions indep
   const reader = await ProjectPage({ params: Promise.resolve({ projectId: project.id }) })
   assert.ok(!nodes(reader).some(node => node.type === ProjectIntakeEmail))
   assert.equal(nodes(reader).find(node => node.type === RecentEmails).props.projectId, project.id)
+  permissions.push("project:email_intake")
+  const full = nodes(await ProjectPage({ params: Promise.resolve({ projectId: project.id }) }))
+  assert.ok(full.findIndex(node => node.type === RecentEmails) < full.findIndex(node => node.type === ProjectIntakeEmail))
   permissions = ["project:read", "project:change"]
-  assert.match(copy(await ProjectPage({ params: Promise.resolve({ projectId: project.id }) })), /Project settings/)
+  assert.doesNotMatch(copy(await ProjectPage({ params: Promise.resolve({ projectId: project.id }) })), /Project settings/)
   owner = true
-  assert.match(copy(await ProjectPage({ params: Promise.resolve({ projectId: project.id }) })), /Project access/)
+  assert.doesNotMatch(copy(await ProjectPage({ params: Promise.resolve({ projectId: project.id }) })), /Project access/)
 
   const hooks = mockHooks()
   const controls = load("apps/web/app/workspace/[projectId]/project-intake-email.tsx", { react: hooks.react })
@@ -364,6 +466,81 @@ test("inbox keyboard movement and mobile reader focus stay in the visible pane",
   assert.equal(intercepted, 3)
 })
 
+test("inbox filter debounces typing, applies Enter immediately and cancels on exit", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] })
+  const originalWindow = globalThis.window
+  const originalDocument = globalThis.document
+  globalThis.window = new EventTarget()
+  globalThis.document = new EventTarget()
+  t.after(() => {
+    if (originalWindow === undefined) delete globalThis.window
+    else globalThis.window = originalWindow
+    if (originalDocument === undefined) delete globalThis.document
+    else globalThis.document = originalDocument
+  })
+  const calls = []
+  const effects = []
+  const { InboxSearch } = load("apps/web/app/workspace/[projectId]/inbox/inbox-controls.tsx", {
+    "next/navigation": { useRouter: () => ({ replace: (...args) => calls.push(args) }) },
+    react: {
+      useRef: current => ({ current }),
+      useLayoutEffect: effect => effects.push(effect),
+      useTransition: () => [false, fn => fn()],
+    },
+    "./inbox-path": load("apps/web/app/workspace/[projectId]/inbox/inbox-path.ts"),
+  })
+  const form = InboxSearch({ projectId: "project", query: "", cursor: "older" })
+  const field = nodes(form).find(node => node.props.name === "q")
+  const input = { value: "", focus() {} }
+  field.props.ref.current = input
+  const cleanups = effects.map(run => run())
+  function type(value) {
+    input.value = value
+    field.props.onChange({ currentTarget: input })
+  }
+  type("a")
+  t.mock.timers.tick(200)
+  type("avery")
+  t.mock.timers.tick(299)
+  assert.equal(calls.length, 0)
+  t.mock.timers.tick(1)
+  assert.deepEqual(calls, [["/workspace/project/inbox?q=avery", { scroll: false }]])
+  type("quarterly update")
+  form.props.onSubmit({ preventDefault() {} })
+  assert.equal(calls.at(-1)[0], "/workspace/project/inbox?q=quarterly+update")
+  t.mock.timers.tick(300)
+  assert.equal(calls.length, 2)
+  type("abandoned")
+  window.dispatchEvent(new Event("popstate"))
+  t.mock.timers.tick(300)
+  assert.equal(calls.length, 2)
+  type("other project")
+  cleanups.forEach(cleanup => cleanup?.())
+  t.mock.timers.tick(300)
+  assert.equal(calls.length, 2)
+})
+
+test("attachment download offers a retry after failure and refreshes revoked content", async t => {
+  const hooks = mockHooks()
+  let responseStatus = 503
+  let refreshes = 0
+  t.mock.method(globalThis, "fetch", async () => new Response(null, { status: responseStatus }))
+  const { AttachmentDownload } = load("apps/web/app/workspace/[projectId]/inbox/attachment-download.tsx", {
+    react: hooks.react,
+    "next/navigation": { useRouter: () => ({ refresh: () => { refreshes++ } }) },
+  })
+  const render = () => hooks.render(AttachmentDownload, { href: "/attachment", name: "report.txt" })
+  const click = () => nodes(render()).find(node => node.type === "Button").props.onClick()
+  click()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(copy(render()), /Download failed. Try again./)
+  responseStatus = 404
+  click()
+  await new Promise(resolve => setImmediate(resolve))
+  assert.match(copy(render()), /no longer available/)
+  assert.equal(refreshes, 1)
+})
+
 test("project settings and actions enforce Change and revalidate the whole workspace on success", async () => {
   const id = "b5e619a6-e463-46df-b192-1464adb27a3d"
   const calls = []
@@ -378,7 +555,7 @@ test("project settings and actions enforce Change and revalidate the whole works
     "next/navigation": { notFound: () => { throw missing }, redirect: path => { calls.push(path); throw redirected } },
   }
   function getWorkspaceAccess() {
-    return { workspaceId: "workspace", permissions: { owner: false, projects: { [id]: allowed ? ["project:read", "project:change"] : ["project:read"] } } }
+    return { workspaceId: "workspace", permissions: { owner: allowed, projects: { [id]: allowed ? ["project:read", "project:change"] : ["project:read"] } } }
   }
   const { default: Settings } = load("apps/web/app/workspace/[projectId]/settings/page.tsx", {
     ...imports,
@@ -398,6 +575,7 @@ test("project settings and actions enforce Change and revalidate the whole works
   assert.match((await updateProjectAccess("workspace", id, {}, data)).error, /permission/)
   assert.deepEqual(calls, [])
   allowed = true
+  assert.doesNotMatch(copy(await page()), /Project access/)
   assert.ok(nodes(await page()).some(node => node.type === "ProjectChange" && node.props.projectId === id))
   assert.match((await updateProjectAccess("workspace", id, {}, data)).message, /renamed/)
   assert.deepEqual(calls, [[id, "rename", "Renamed"], ["/workspace", "layout"]])
@@ -426,12 +604,13 @@ test("archiving requires the confirmation form and holds the dialog open during 
 })
 
 test("Projects waits for workspace permissions before displaying the empty state", async () => {
+  let projects = []
   let access
   const { default: WorkspacePage } = load("apps/web/app/workspace/page.tsx", {
     "@clerk/nextjs/server": { auth: async () => ({ orgId: "org_fixture" }) },
     "./workspace-transition": { WorkspaceProjectsHeading: "WorkspaceProjectsHeading" },
     "./create-project": { CreateProject: "CreateProject" },
-    "./projects-check": { listProjects: async () => ({ kind: "ok", projects: [] }) },
+    "./projects-check": { listProjects: async () => ({ kind: "ok", projects }) },
     "./rbac-check": { getWorkspaceAccess: async () => access },
     "./workspace-shell": { RetryProjects: "RetryProjects" },
   })
@@ -444,8 +623,12 @@ test("Projects waits for workspace permissions before displaying the empty state
 
   access = { permissions: { owner: true, workspace: ["project:create"] } }
   const ready = await WorkspacePage()
-  assert.ok(nodes(ready).some(node => node.type === "CreateProject"))
+  assert.equal(nodes(ready).filter(node => node.type === "CreateProject").length, 1)
   assert.equal(nodes(ready).find(node => node.type === "WorkspaceProjectsHeading").props.failed, false)
+  projects = [{ id: "alpha", name: "Alpha", description: "Release plans" }]
+  const populated = nodes(await WorkspacePage())
+  assert.equal(populated.filter(node => node.type === "CreateProject").length, 1)
+  assert.equal(copy(populated.find(node => node.props.href === "/workspace/alpha")), "AlphaRelease plans")
   access = { permissions: { owner: false, workspace: [] } }
   const member = await WorkspacePage()
   assert.ok(!nodes(member).some(node => node.type === "CreateProject"))
@@ -477,7 +660,7 @@ test("role category toggles preserve the Read dependency and show the mixed stat
   assert.deepEqual(render()[0].props.keys, [])
 })
 
-test("assignment scope restores explicit selections and filters the Members view", () => {
+test("project Access defaults to this project and flags wider assignments", () => {
   const hooks = mockHooks()
   const { AccessSettings, AssignmentFields } = load("apps/web/app/workspace/settings/access-settings.tsx", {
     react: hooks.react,
@@ -496,16 +679,24 @@ test("assignment scope restores explicit selections and filters the Members view
   assert.deepEqual(projectInputs().map(node => node.props.checked), [true, false])
   change("all")
   assert.equal(projectInputs().length, 0)
+  assert.match(copy(hooks.render(AssignmentFields, props)), /covers every current and future project/)
   change("selected")
   assert.deepEqual(projectInputs().map(node => node.props.checked), [true, false])
 
   const assignment = { role_kind: "viewer", role_id: "viewer", membership_id: "member", scope_type: "selected" }
   const settings = view => AccessSettings({
     ...props, view,
-    assignments: [{ ...assignment, id: "in", project_ids: ["alpha"] }, { ...assignment, id: "out", project_ids: ["beta"] }],
+    assignments: [
+      { ...assignment, id: "in", project_ids: ["alpha"] },
+      { ...assignment, id: "out", project_ids: ["beta"] },
+      { ...assignment, id: "all", scope_type: "all", project_ids: [] },
+      { ...assignment, id: "shared", project_ids: ["alpha", "beta"] },
+    ],
   })
-  assert.equal(nodes(settings("members")).filter(node => node.type === "summary").length, 1)
-  assert.match(copy(settings("members")), /Assignments for Alpha/)
+  assert.equal(nodes(settings("assignments")).filter(node => node.type === "summary").length, 4)
+  assert.match(copy(settings("assignments")), /also applies to other selected projects/)
+  assert.match(copy(settings("assignments")), /applies to all current and future projects/)
+  assert.doesNotMatch(copy(settings("assignments")), /Audit history|Promote to Owner/)
   assert.match(copy(settings("roles")), /Available roles/)
   assert.match(copy(settings("audit")), /No access changes yet/)
 })
@@ -565,19 +756,16 @@ test("workspace settings fetch management data only for Owners", async () => {
   let owner = false
   let fetches = 0
   const { default: SettingsPage } = load("apps/web/app/workspace/settings/page.tsx", {
-    "@clerk/nextjs/server": {
-      auth: async () => ({ orgId: "org" }),
-      clerkClient: async () => ({ organizations: { getOrganizationMembershipList: async () => ({ data: [], totalCount: 0 }) } }),
-    },
+    "next/navigation": { redirect: path => { throw new Error(path) } },
     "../profile-summary": { WorkspaceProfile: "WorkspaceProfile" },
     "../workspace-skeletons": { workspacePageFrame: "" },
-    "../projects-check": { listProjects: async () => ({ kind: "ok", projects: [{ id: projectId }] }) },
     "../rbac-check": {
       getWorkspaceAccess: async () => ({ workspaceId: "workspace", permissions: { owner } }),
-      getOwnerSettings: async () => { fetches++; return { members: [] } },
       isUuid: value => value === projectId,
     },
+    "../workspace-shell": {},
     "./access-settings": { AccessSettings: "AccessSettings" },
+    "./load-access-settings": { loadAccessSettings: async () => { fetches++; return { members: [] } } },
   })
   const settings = async query => nodes(await SettingsPage({ searchParams: Promise.resolve(query) }))
   const member = await settings({ view: "members", project: projectId })
@@ -585,10 +773,48 @@ test("workspace settings fetch management data only for Owners", async () => {
   assert.ok(!member.some(node => node.type === "AccessSettings"))
   assert.equal(fetches, 0)
   owner = true
-  const projectSettings = (await settings({ project: projectId })).find(node => node.type === "AccessSettings")
-  assert.equal(projectSettings.props.projectId, projectId)
-  assert.equal(projectSettings.props.view, "members")
+  assert.ok((await settings({})).some(node => node.type === "WorkspaceProfile"))
+  assert.equal(fetches, 0)
+  await assert.rejects(() => settings({ project: projectId }), /\/access$/)
+  const assignments = (await settings({ view: "assignments" })).find(node => node.type === "AccessSettings")
+  assert.equal(assignments.props.view, "assignments")
   assert.equal(fetches, 1)
+})
+
+test("direct project Access links check Owner and project visibility before showing assignments", async () => {
+  const projectId = "b5e619a6-e463-46df-b192-1464adb27a3d"
+  const missing = new Error("not found")
+  let owner = false
+  let projectExists = true
+  let projects = [{ id: projectId }]
+  let reads = 0
+  const { default: ProjectAccess } = load("apps/web/app/workspace/[projectId]/access/page.tsx", {
+    "next/navigation": { notFound: () => { throw missing } },
+    "../../rbac-check": {
+      isUuid: value => value === projectId,
+      getWorkspaceAccess: async () => ({ workspaceId: "workspace", permissions: { owner } }),
+    },
+    "../../projects-check": { getProject: async () => projectExists
+      ? { kind: "ok", project: { id: projectId, name: "Alpha" } }
+      : { kind: "missing" } },
+    "../../settings/access-settings": { AccessSettings: "AccessSettings" },
+    "../../settings/load-access-settings": { loadAccessSettings: async () => { reads++; return { projects } } },
+    "../../workspace-skeletons": { workspacePageFrame: "" },
+    "../../workspace-ui": { WorkspaceTitle: "WorkspaceTitle" },
+    "../../workspace-shell": {},
+  })
+  const visit = () => ProjectAccess({ params: Promise.resolve({ projectId }) })
+  await assert.rejects(visit, missing)
+  owner = true
+  projectExists = false
+  await assert.rejects(visit, missing)
+  assert.equal(reads, 0)
+  projectExists = true
+  const editor = nodes(await visit()).find(node => node.type === "AccessSettings")
+  assert.equal(editor.props.projectId, projectId)
+  assert.equal(editor.props.view, "assignments")
+  projects = []
+  await assert.rejects(visit, missing)
 })
 
 test("workspace picker shows creation only after both lists load empty, and retries failed lists", async () => {

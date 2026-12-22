@@ -41,13 +41,13 @@ function InboxMessages({ result, projectId, q, cursor, selected }: {
     <>
       {result.emails.length ? dateGroups(result.emails).map(([label, emails]) => (
         <section key={label} aria-label={label}>
-          <h2 className="border-b border-border bg-wash/50 px-4 py-2 text-xs font-semibold text-muted-ink">{label}</h2>
-          <ul className="divide-y divide-border">
+          <h2 className="sticky top-0 z-1 border-b border-sidebar-border bg-sheet px-4 py-2 text-xs font-semibold text-muted-ink">{label}</h2>
+          <ul className="divide-y divide-sidebar-border">
             {emails.map(email => (
               <li key={email.id}>
                 <Link href={inboxPath(projectId, { emailId: email.id, q, cursor })} prefetch={false} scroll={false}
                   data-email-row={email.id} aria-current={email.id === selected ? "page" : undefined}
-                  className="block min-h-14 border-s-2 border-transparent px-3.5 py-3 hover:bg-wash focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-[current=page]:border-pine aria-[current=page]:bg-mint aria-[current=page]:text-mint-ink">
+                  className="block min-h-14 border-s-2 border-transparent px-3.5 py-2.5 hover:bg-wash focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-[current=page]:border-pine aria-[current=page]:bg-mint aria-[current=page]:text-mint-ink">
                   <div className="flex items-start justify-between gap-2 text-xs">
                     <span className="min-w-0 truncate text-muted-ink">{email.from?.join(", ") || "Unknown sender"}</span>
                     <time className="shrink-0 text-muted-ink" dateTime={email.receivedAt}>{time.format(new Date(email.receivedAt))}</time>
@@ -84,12 +84,12 @@ function fileSize(bytes: number) {
 
 function EmailDetail({ email, projectId }: { email: ProjectEmail; projectId: string }) {
   return (
-    <article className="mx-auto w-full max-w-3xl px-5 py-5 sm:px-7">
-      <header className="border-b border-border pb-5">
+    <article className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-7 sm:py-7">
+      <header className="border-b border-sidebar-border pb-4">
         <h2 data-inbox-reader-title tabIndex={-1} className="wrap-anywhere rounded-sm text-xl font-semibold tracking-tight focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
           {email.subject?.trim() || "No subject"}
         </h2>
-        <dl className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-sm">
+        <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
           <dt className="text-muted-ink">From</dt><dd className="wrap-anywhere">{email.from?.join(", ") || "Unknown sender"}</dd>
           {!!email.to?.length && <><dt className="text-muted-ink">To</dt><dd className="wrap-anywhere">{email.to.join(", ")}</dd></>}
           {!!email.cc?.length && <><dt className="text-muted-ink">Cc</dt><dd className="wrap-anywhere">{email.cc.join(", ")}</dd></>}
@@ -100,12 +100,13 @@ function EmailDetail({ email, projectId }: { email: ProjectEmail; projectId: str
         ? <div className="min-w-0 wrap-anywhere py-5 text-sm leading-relaxed whitespace-pre-wrap">{email.text}</div>
         : <p className="py-5 text-sm text-muted-ink">This email has no readable message body.</p>}
       {!!email.attachments.length && (
-        <section aria-labelledby="inbox-attachments" className="border-t border-border pt-4">
+        <section aria-labelledby="inbox-attachments" className="border-t border-sidebar-border pt-4">
           <h3 id="inbox-attachments" className="text-sm font-semibold">Attachments ({email.attachments.length})</h3>
-          <ul className="mt-3 grid gap-2">
+          <ul className="mt-2 divide-y divide-sidebar-border rounded-evidence border border-sidebar-border">
             {email.attachments.map(attachment => {
               const name = attachment.fileName?.trim() || "Attachment"
-              return <li key={attachment.id} className="flex flex-wrap items-center justify-between gap-3 rounded-evidence border border-border p-3">
+              return <li key={attachment.id} id={`attachment-${attachment.id}`}
+                className="flex scroll-mt-4 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-1.5 target:bg-wash">
                 <div className="flex min-w-0 items-center gap-2">
                   <File aria-hidden="true" className="size-4 shrink-0 text-pine" />
                   <div className="min-w-0">
@@ -161,14 +162,15 @@ export default async function ProjectInbox({ params, searchParams }: {
       <h1 className="sr-only">Inbox</h1>
       <div className="inbox-panes" data-message-open={selected ? "" : undefined}>
         <section data-inbox-list aria-label="Message list" className="min-h-0 min-w-0 flex-col bg-sheet">
-          <header className="grid gap-3 border-b border-border p-4">
+          <header className="grid shrink-0 gap-2 border-b border-sidebar-border px-3.5 py-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p aria-hidden="true" className="text-xl font-semibold tracking-tight">Inbox</p>
+              <p aria-hidden="true" className="text-lg font-semibold tracking-tight">Inbox</p>
               {selected && <a data-inbox-jump href="#inbox-reader" className="rounded-sm px-1 text-xs font-medium text-pine underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-ring">
                 Jump to message
               </a>}
             </div>
-            <InboxSearch projectId={projectId} query={q} />
+            <InboxSearch key={JSON.stringify([access.workspaceId, projectId, selected, cursor])}
+              projectId={projectId} query={q} selected={selected} cursor={cursor} />
             <p role="status" className="sr-only">
               {result.kind === "ok"
                 ? `${result.emails.length} ${result.emails.length === 1 ? "email" : "emails"} ${q ? "on this results page" : "on this page"}.`
@@ -185,7 +187,7 @@ export default async function ProjectInbox({ params, searchParams }: {
             className="min-h-11 shrink-0 items-center gap-2 border-b border-border px-4 text-sm font-medium text-pine">
             <ArrowLeft aria-hidden="true" className="size-4" />Back to inbox
           </Link>}
-          <InboxReaderViewport selected={selected}><Reader result={email} projectId={projectId} /></InboxReaderViewport>
+          <InboxReaderViewport key={projectId} selected={selected}><Reader result={email} projectId={projectId} /></InboxReaderViewport>
         </section>
       </div>
     </div>

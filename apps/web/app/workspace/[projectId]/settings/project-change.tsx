@@ -36,7 +36,7 @@ export function ProjectChange({ workspaceId, projectId, name }: { workspaceId: s
           {!renaming && rename.message && !rename.error && <p role="status" className="mt-2 text-sm text-muted-ink">{rename.message}</p>}
         </form>
       </section>
-      <section aria-labelledby="project-archive" className="workspace-panel flex flex-wrap items-center justify-between gap-4">
+      <section aria-labelledby="project-archive" className="mt-2 flex flex-wrap items-center justify-between gap-4 border-t border-sidebar-border pt-5">
         <div className="min-w-0">
           <h2 id="project-archive" className="font-semibold">Archive project</h2>
           <p className="mt-1 text-sm text-muted-ink">Remove this project from active projects and disable its intake email addresses.</p>

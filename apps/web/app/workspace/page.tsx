@@ -1,5 +1,5 @@
 import { auth } from "@clerk/nextjs/server"
-import { ArrowUpRight, FileText, Folder, FolderPlus } from "lucide-react"
+import { ChevronRight, Folder } from "lucide-react"
 import Link from "next/link"
 import { WorkspaceProjectsHeading } from "./workspace-transition"
 import { CreateProject } from "./create-project"
@@ -15,7 +15,7 @@ export default async function WorkspacePage() {
   const canCreate = Boolean(access?.permissions.workspace.includes("project:create"))
 
   return (
-    <div className="@container mx-auto w-full max-w-[88rem] px-5 py-6 sm:px-8 lg:px-10 xl:py-8">
+    <div className="mx-auto w-full max-w-6xl px-5 py-10 sm:px-8 lg:px-12 lg:py-14">
       <section aria-labelledby="workspace-projects">
         <div className="mb-5 flex min-h-11 flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
           <div>
@@ -34,37 +34,25 @@ export default async function WorkspacePage() {
             <RetryProjects />
           </WorkspaceErrorNotice>
         ) : result.projects.length === 0 ? (
-          <div className="relative isolate overflow-hidden rounded-landing-panel border border-border bg-sheet motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
-            <div className="flex min-h-[17rem] flex-col items-start justify-center px-6 py-8 sm:px-9 md:relative md:z-10 md:max-w-[65%]">
-              <FolderPlus aria-hidden="true" className="mb-4 size-6 text-pine" />
-              <h2 className="text-xl font-semibold tracking-tight">No projects yet</h2>
-              <p className="mt-2 max-w-[37ch] text-sm leading-relaxed text-muted-ink">
-                {canCreate ? "Create a project to give your team one place to organize its work." : "Projects will appear here once you have access."}
-              </p>
-              {canCreate && <div className="mt-5"><CreateProject orgId={orgId} label="Create a project" /></div>}
-            </div>
-            <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 hidden w-[39%] place-items-center border-l border-border/55 bg-wash/60 md:grid">
-              <div className="relative h-32 w-36">
-                <div className="absolute top-2 right-2 grid size-20 rotate-12 place-items-center rounded-evidence border border-border bg-paper text-muted-ink">
-                  <FileText className="size-7" strokeWidth={1.3} />
-                </div>
-                <div className="absolute bottom-1 left-2 grid size-24 -rotate-8 place-items-center rounded-evidence border border-border bg-mint text-mint-ink">
-                  <Folder className="size-10" strokeWidth={1.35} />
-                </div>
-              </div>
-            </div>
+          <div className="rounded-landing-panel border border-dashed border-sidebar-border px-5 py-10 text-center">
+            <Folder aria-hidden="true" className="mx-auto mb-3 size-6 text-pine" />
+            <h2 className="font-semibold">No projects yet</h2>
+            <p className="mt-1 text-sm text-muted-ink">
+              {canCreate ? "Create a project to organize your team’s work." : "Projects will appear here once you have access."}
+            </p>
+            {canCreate && <div className="mt-4"><CreateProject orgId={orgId} label="Create a project" /></div>}
           </div>
         ) : (
-          <ul className="grid grid-cols-1 gap-4 @min-[49rem]:grid-cols-2">
+          <ul className="divide-y divide-sidebar-border rounded-landing-panel border border-sidebar-border bg-sheet">
             {result.projects.map(project => (
               <li key={project.id} className="min-w-0">
-                <Link href={`/workspace/${project.id}`} className="group flex h-full min-w-0 items-start gap-3 rounded-landing-panel border border-border bg-sheet p-4 hover:border-pine hover:bg-wash focus-visible:outline-2 focus-visible:outline-pine motion-safe:transition-colors sm:p-5">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-evidence bg-mint text-mint-ink"><Folder aria-hidden="true" className="size-5" /></span>
+                <Link href={`/workspace/${project.id}`} className="group flex min-h-14 min-w-0 items-center gap-3 rounded-evidence px-3 py-2.5 hover:bg-wash focus-visible:outline-2 focus-visible:outline-ring motion-safe:transition-colors sm:px-4">
+                  <span className="grid size-8 shrink-0 place-items-center rounded-evidence bg-wash text-pine"><Folder aria-hidden="true" className="size-4" /></span>
                   <span className="min-w-0 flex-1">
-                    <span className="block wrap-anywhere font-semibold leading-snug">{project.name}</span>
-                    {project.description && <span className="mt-2 line-clamp-2 wrap-anywhere text-sm leading-relaxed text-muted-ink">{project.description}</span>}
+                    <span className="block wrap-anywhere text-sm font-semibold leading-snug">{project.name}</span>
+                    {project.description && <span className="mt-0.5 line-clamp-1 wrap-anywhere text-xs leading-relaxed text-muted-ink">{project.description}</span>}
                   </span>
-                  <ArrowUpRight aria-hidden="true" className="mt-1 size-4 shrink-0 text-muted-ink group-hover:text-pine" />
+                  <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-ink group-hover:text-pine" />
                 </Link>
               </li>
             ))}

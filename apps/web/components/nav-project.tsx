@@ -10,6 +10,7 @@ import { SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSideb
 
 export function NavProject({ project, projectPage }: { project: WorkspaceProject; projectPage?: ProjectPage }) {
   const projects = useWorkspace(state => state.projects)
+  const canSwitch = projects.some(item => item.id !== project.id)
   const owner = useWorkspace(state => state.workspace.role === "Owner")
   const { isMobile, setOpenMobile, state } = useSidebar()
   const compact = !isMobile && state === "collapsed"
@@ -27,45 +28,52 @@ export function NavProject({ project, projectPage }: { project: WorkspaceProject
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarGroup>
-      <SidebarGroup className="border-t border-sidebar-border">
+      <SidebarGroup className="pt-0">
         <SidebarMenu>
           <SidebarMenuItem>
-            <DropdownMenu>
-              <DropdownMenuTrigger render={<SidebarMenuButton
-                aria-label={`Switch project, ${project.name}`}
-                tooltip={compact ? project.name : undefined}
-                className="font-semibold"
-              />}>
-                <Folder aria-hidden="true" />
-                <span className="min-w-0 flex-1 truncate">{project.name}</span>
-                <ChevronsUpDown aria-hidden="true" className="group-data-[collapsible=icon]:hidden" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                data-workspace-popup
-                align="start"
-                side={compact ? "right" : "bottom"}
-                sideOffset={4}
-                className="w-60 max-w-[calc(100vw-3.5rem)]"
-              >
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel className="text-xs text-muted-foreground">Switch project</DropdownMenuLabel>
-                  <div className="max-h-60 overflow-y-auto overscroll-contain">
-                    {projects.map(item => (
-                      <DropdownMenuItem
-                        key={item.id}
-                        disabled={item.id === project.id}
-                        render={item.id === project.id ? undefined : <Link href={`/workspace/${item.id}`} onNavigate={closeMobile} />}
-                        className="min-h-9 gap-2"
-                      >
-                        <Folder aria-hidden="true" className="shrink-0" />
-                        <span className="min-w-0 flex-1 truncate" title={item.name}>{item.name}</span>
-                        {item.id === project.id && <Check className="shrink-0" aria-label="Active project" />}
-                      </DropdownMenuItem>
-                    ))}
-                  </div>
-                </DropdownMenuGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            {canSwitch ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger render={<SidebarMenuButton
+                  aria-label={`Switch project, ${project.name}`}
+                  tooltip={compact ? project.name : undefined}
+                  className="h-9 text-sm font-semibold"
+                />}>
+                  <Folder aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate" title={project.name}>{project.name}</span>
+                  <ChevronsUpDown aria-hidden="true" className="group-data-[collapsible=icon]:hidden" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent
+                  data-workspace-popup
+                  align="start"
+                  side={compact ? "right" : "bottom"}
+                  sideOffset={4}
+                  className="w-60 max-w-[calc(100vw-2rem)] p-1"
+                >
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel className="text-xs text-muted-foreground">Switch project</DropdownMenuLabel>
+                    <div className="max-h-60 overflow-y-auto overscroll-contain">
+                      {projects.map(item => (
+                        <DropdownMenuItem
+                          key={item.id}
+                          disabled={item.id === project.id}
+                          render={item.id === project.id ? undefined : <Link href={`/workspace/${item.id}`} onNavigate={closeMobile} />}
+                          className="min-h-9 gap-2 rounded-md px-2"
+                        >
+                          <Folder aria-hidden="true" className="shrink-0" />
+                          <span className="min-w-0 flex-1 truncate" title={item.name}>{item.name}</span>
+                          {item.id === project.id && <Check className="shrink-0" aria-label="Active project" />}
+                        </DropdownMenuItem>
+                      ))}
+                    </div>
+                  </DropdownMenuGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : (
+              <div className="flex h-9 min-w-0 items-center gap-2 px-2 text-sm font-semibold" title={project.name}>
+                <Folder className="size-4 shrink-0" aria-hidden="true" />
+                <span className="truncate group-data-[collapsible=icon]:sr-only">{project.name}</span>
+              </div>
+            )}
           </SidebarMenuItem>
           <SidebarMenuItem>
             <SidebarMenuButton isActive={!projectPage} tooltip="Overview"
@@ -89,8 +97,8 @@ export function NavProject({ project, projectPage }: { project: WorkspaceProject
             </SidebarMenuButton>
           </SidebarMenuItem>}
           {owner && <SidebarMenuItem>
-            <SidebarMenuButton tooltip="Project access" render={<Link
-              href={`/workspace/settings?project=${project.id}#members-roles`} onNavigate={closeMobile}
+            <SidebarMenuButton isActive={projectPage === "access"} tooltip="Project access" render={<Link
+              href={overview + "/access"} aria-current={projectPage === "access" ? "page" : undefined} onNavigate={closeMobile}
             />}>
               <ShieldCheck aria-hidden="true" /><span>Project access</span><LinkPending />
             </SidebarMenuButton>

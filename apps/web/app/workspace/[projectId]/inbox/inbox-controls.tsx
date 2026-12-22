@@ -1,44 +1,90 @@
 "use client"
 
-import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useLayoutEffect, useRef, useTransition, type ReactNode } from "react"
-import { Search, X } from "lucide-react"
-import { Button } from "@workspace/ui/components/button"
+import { LoaderCircle, Search, X } from "lucide-react"
 import { Input } from "@workspace/ui/components/input"
 import { inboxPath, inboxSearch } from "./inbox-path"
 
-export function InboxSearch({ projectId, query }: { projectId: string; query: string }) {
+export function InboxSearch({ projectId, query, selected, cursor }: {
+  projectId: string; query: string; selected?: string; cursor?: string
+}) {
   const router = useRouter()
   const [pending, start] = useTransition()
   const input = useRef<HTMLInputElement>(null)
-  const submitted = useRef(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const currentPath = inboxPath(projectId, { q: query, emailId: selected, cursor })
+  const requestedPath = useRef(currentPath)
+
   useLayoutEffect(() => {
-    if (submitted.current) {
-      input.current?.focus({ preventScroll: true })
-      submitted.current = false
+    if (pending || timer.current !== undefined) return
+    requestedPath.current = currentPath
+    if (input.current && inboxSearch(input.current.value) !== query) input.current.value = query
+  }, [currentPath, pending, query])
+
+  useLayoutEffect(() => {
+    function cancel() {
+      clearTimeout(timer.current)
+      timer.current = undefined
     }
-  }, [query])
+    function navigate(event: MouseEvent) {
+      if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      const link = event.target instanceof Element ? event.target.closest("a[href]") : null
+      if (link instanceof HTMLAnchorElement && (!link.target || link.target === "_self") &&
+        link.origin === window.location.origin &&
+        (link.pathname !== window.location.pathname || link.search !== window.location.search)) cancel()
+    }
+    document.addEventListener("click", navigate, true)
+    window.addEventListener("popstate", cancel)
+    return () => {
+      cancel()
+      document.removeEventListener("click", navigate, true)
+      window.removeEventListener("popstate", cancel)
+    }
+  }, [projectId])
+
+  function apply(value: string) {
+    clearTimeout(timer.current)
+    timer.current = undefined
+    const path = inboxPath(projectId, { q: inboxSearch(value) })
+    if (path === requestedPath.current) return
+    requestedPath.current = path
+    start(() => router.replace(path, { scroll: false }))
+  }
+
   return (
-    <form action={inboxPath(projectId)} aria-label="Search inbox" aria-busy={pending}
+    <form action={inboxPath(projectId)} aria-label="Filter inbox" aria-busy={pending} className="relative"
       onSubmit={event => {
         event.preventDefault()
-        if (pending) return
-        const q = inboxSearch(String(new FormData(event.currentTarget).get("q") ?? ""))
-        submitted.current = q !== query
-        start(() => router.push(inboxPath(projectId, { q }), { scroll: false }))
+        apply(input.current?.value ?? "")
       }}>
-      <div className="flex flex-wrap gap-2">
-        <Input ref={input} key={query} name="q" type="search" maxLength={120} defaultValue={query} aria-label="Search by sender or subject"
-          placeholder="Sender or subject" className="min-h-11 min-w-28 flex-1 rounded-evidence" />
-        <Button type="submit" variant="outline" disabled={pending} className="min-h-11 rounded-evidence">
-          <Search aria-hidden="true" />{pending ? "Searching…" : "Search"}
-        </Button>
-        {query && <Link href={inboxPath(projectId)} scroll={false}
-          className="inline-flex size-11 shrink-0 items-center justify-center rounded-evidence text-pine hover:bg-wash focus-visible:outline-2 focus-visible:outline-ring" aria-label="Clear search">
+      <Input ref={input} data-inbox-filter name="q" type="search" maxLength={120} defaultValue={query} aria-label="Filter by sender or subject"
+        placeholder="Sender or subject"
+        className="peer min-h-10 rounded-evidence px-9 [&::-webkit-search-cancel-button]:hidden"
+        onChange={event => {
+          const value = event.currentTarget.value
+          clearTimeout(timer.current)
+          timer.current = setTimeout(() => apply(value), 300)
+        }} />
+      <Search aria-hidden="true" className="pointer-events-none absolute inset-s-3 top-1/2 size-4 -translate-y-1/2 text-muted-ink" />
+      {pending ? (
+        <span role="status" className="absolute inset-e-3 top-1/2 -translate-y-1/2 text-muted-ink">
+          <LoaderCircle aria-hidden="true" className="size-4 motion-safe:animate-spin" />
+          <span className="sr-only">Filtering emails…</span>
+        </span>
+      ) : (
+        <button type="button" aria-label="Clear filter"
+          className="absolute inset-e-0 top-0 grid size-10 place-items-center rounded-evidence text-muted-ink hover:text-pine focus-visible:outline-2 focus-visible:outline-ring peer-placeholder-shown:invisible"
+          onClick={() => {
+            if (input.current) {
+              input.current.value = ""
+              input.current.focus()
+            }
+            apply("")
+          }}>
           <X aria-hidden="true" className="size-4" />
-        </Link>}
-      </div>
+        </button>
+      )}
     </form>
   )
 }
@@ -64,7 +110,7 @@ export function InboxListViewport({ viewKey, selected, children }: { viewKey: st
     function restore(viewport: HTMLDivElement, focus: boolean) {
       const saved = positions.get(viewKey)
       viewport.scrollTop = saved?.top ?? 0
-      if (focus && !selected && saved?.row) {
+      if (focus && !selected && saved?.row && !viewport.ownerDocument.activeElement?.hasAttribute("data-inbox-filter")) {
         Array.from(viewport.querySelectorAll<HTMLAnchorElement>("[data-email-row]"))
           .find(link => link.dataset.emailRow === saved.row)?.focus({ preventScroll: true })
       }
@@ -82,7 +128,7 @@ export function InboxListViewport({ viewKey, selected, children }: { viewKey: st
     }
   }, [selected, viewKey])
   return (
-    <div ref={ref} className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+    <div ref={ref} className="min-h-0 flex-1 scroll-pt-9 overflow-y-auto overscroll-contain"
       onScroll={event => {
         const pane = event.currentTarget
         if (pane.getClientRects().length) remember(viewKey, pane.scrollTop)

@@ -1,49 +1,46 @@
 import type { Metadata } from "next"
-import { auth, clerkClient } from "@clerk/nextjs/server"
+import Link from "next/link"
+import { redirect } from "next/navigation"
 import { WorkspaceProfile } from "../profile-summary"
 import { workspacePageFrame } from "../workspace-skeletons"
-import { listProjects } from "../projects-check"
-import { getOwnerSettings, getWorkspaceAccess, isUuid } from "../rbac-check"
-import { AccessSettings, type AccessView } from "./access-settings"
+import { getWorkspaceAccess, isUuid } from "../rbac-check"
+import { AccessSettings } from "./access-settings"
+import { loadAccessSettings } from "./load-access-settings"
 import { WorkspaceErrorNotice, WorkspaceTitle } from "../workspace-ui"
+import { RetryProjects } from "../workspace-shell"
 
 export const metadata: Metadata = { title: "Settings | SpecAI Workspace", robots: { index: false } }
 
-async function ownerSettings() {
-  const access = await getWorkspaceAccess()
-  if (!access?.permissions.owner) return
-  const [settings, projects, session] = await Promise.all([getOwnerSettings(access.workspaceId), listProjects(), auth()])
-  if (!settings || projects.kind !== "ok" || !session.orgId) return null
-  const labels = await clerkClient().then(async client => {
-    const labels = new Map<string, string>()
-    for (let offset = 0;;) {
-      const page = await client.organizations.getOrganizationMembershipList({ organizationId: session.orgId!, limit: 100, offset })
-      for (const { publicUserData: user } of page.data) {
-        if (user) labels.set(user.userId, [user.firstName, user.lastName].filter(Boolean).join(" ") || user.identifier || user.userId)
-      }
-      offset += page.data.length
-      if (!page.data.length || offset >= page.totalCount) return labels
-    }
-  }).catch(() => new Map<string, string>())
-  return { ...settings, workspaceId: access.workspaceId, projects: projects.projects,
-    members: settings.members.map(member => ({ ...member, label: labels.get(member.clerkUserId) ?? member.clerkUserId })) }
-}
+const sections = [
+  { key: "general", label: "General" },
+  { key: "roles", label: "Roles" },
+  { key: "members", label: "Members" },
+  { key: "assignments", label: "Assignments" },
+  { key: "audit", label: "Audit history" },
+] as const
 
 export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ project?: string; view?: string }> }) {
-  const [settings, query] = await Promise.all([ownerSettings(), searchParams])
-  const projectId = isUuid(query.project) && settings?.projects.some(project => project.id === query.project) ? query.project : undefined
-  const view: AccessView = query.view === "roles" || query.view === "members" || query.view === "audit"
-    ? query.view : projectId ? "members" : "roles"
+  const [access, query] = await Promise.all([getWorkspaceAccess(), searchParams])
+  const owner = Boolean(access?.permissions.owner)
+  if (owner && isUuid(query.project)) redirect(`/workspace/${query.project.toLowerCase()}/access`)
+  const view = owner ? sections.find(section => section.key === query.view)?.key ?? "general" : "general"
+  const settings = access && view !== "general" ? await loadAccessSettings(access.workspaceId) : undefined
+
   return (
     <div className={workspacePageFrame}>
-      <WorkspaceTitle className="mb-6">Workspace settings</WorkspaceTitle>
-      <WorkspaceProfile />
-      {settings === null && (
-        <div className="mt-4">
-          <WorkspaceErrorNotice title="Couldn’t load access settings" description="Refresh to try again." />
-        </div>
-      )}
-      {settings && <AccessSettings {...settings} projectId={projectId} view={view} />}
+      <WorkspaceTitle className="mb-5">Workspace settings</WorkspaceTitle>
+      {owner && <nav aria-label="Workspace settings sections" className="mb-6 flex flex-wrap gap-x-4 border-b border-sidebar-border">
+        {sections.map(({ key, label }) => (
+          <Link key={key} href={key === "general" ? "/workspace/settings" : `/workspace/settings?view=${key}`}
+            aria-current={view === key ? "page" : undefined}
+            className="inline-flex min-h-11 items-center border-b-2 border-transparent px-1 text-sm text-muted-ink hover:text-ink focus-visible:outline-2 focus-visible:outline-ring aria-[current=page]:border-pine aria-[current=page]:font-semibold aria-[current=page]:text-pine">
+            {label}
+          </Link>
+        ))}
+      </nav>}
+      {view === "general" && <WorkspaceProfile />}
+      {settings === null && <WorkspaceErrorNotice title="Couldn’t load access settings"><RetryProjects /></WorkspaceErrorNotice>}
+      {settings && view !== "general" && <AccessSettings {...settings} view={view} />}
     </div>
   )
 }
