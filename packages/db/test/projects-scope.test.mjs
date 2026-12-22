@@ -24,17 +24,23 @@ function connection() {
   const tx = {
     async execute(query) {
       const { sql, params } = dialect.sqlToQuery(query)
-      if (sql.includes("set_config")) {
+      if (sql.includes("set_config('app.workspace_id'")) {
         assert.match(sql, /set_config\('app.workspace_id', \$1, true\)/)
         assert.equal(scope, undefined)
         scope = params[0]
         events.push(scope)
         return []
       }
-      assert.match(sql, /insert into "projects"/i)
-      assert.equal(scope, params.at(-1))
-      throw new Error("insert failed")
+      if (sql.includes("lock_project_email_workspace")) {
+        assert.equal(params[0], scope)
+        return [{ active: true }]
+      }
+      assert.match(sql, /set_config\('app.alias_source'/)
+      return []
     },
+    insert() { return tx },
+    values(input) { assert.equal(input.workspaceId, scope); return tx },
+    async returning() { throw new Error("insert failed") },
     select() { return tx },
     from() { return tx },
     innerJoin() { return tx },

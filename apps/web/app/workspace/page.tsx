@@ -1,17 +1,17 @@
-import { roleLabel } from "@/src/stores/workspace-ui-store"
 import { auth } from "@clerk/nextjs/server"
 import { ArrowUpRight, FileText, Folder, FolderPlus } from "lucide-react"
 import Link from "next/link"
 import { WorkspaceProjectsHeading } from "./workspace-transition"
 import { CreateProject } from "./create-project"
 import { listProjects } from "./projects-check"
+import { getWorkspaceAccess } from "./rbac-check"
 import { RetryProjects, WorkspaceGreeting } from "./workspace-shell"
 
 export default async function WorkspacePage() {
-  const { orgId, orgRole } = await auth()
+  const { orgId } = await auth()
   if (!orgId) return null
-  const result = await listProjects()
-  const admin = roleLabel(orgRole) === "Admin"
+  const [result, access] = await Promise.all([listProjects(), getWorkspaceAccess()])
+  const canCreate = Boolean(access?.permissions.workspace.includes("project:create"))
 
   return (
     <div className="@container mx-auto w-full max-w-[88rem] px-5 py-6 sm:px-8 lg:px-10 xl:py-8">
@@ -22,7 +22,7 @@ export default async function WorkspacePage() {
       <section aria-labelledby="workspace-projects" className="border-t border-border pt-4">
         <div className="mb-4 flex min-h-11 flex-wrap items-center justify-between gap-3">
           <WorkspaceProjectsHeading key={crypto.randomUUID()} orgId={orgId} failed={result.kind === "error"} />
-          {admin && result.kind === "ok" && result.projects.length > 0 && <CreateProject orgId={orgId} />}
+          {canCreate && result.kind === "ok" && result.projects.length > 0 && <CreateProject orgId={orgId} />}
         </div>
         {result.kind === "error" ? (
           <div role="alert" className="grid min-h-48 content-center justify-items-start gap-3 rounded-landing-panel border border-border bg-sheet p-6">
@@ -36,9 +36,9 @@ export default async function WorkspacePage() {
               <FolderPlus aria-hidden="true" className="mb-4 size-6 text-pine" />
               <h3 className="text-[clamp(1.65rem,3vw,2.25rem)] font-semibold tracking-[-.05em]">No projects yet</h3>
               <p className="mt-2 max-w-[37ch] text-sm leading-relaxed text-muted-ink">
-                {admin ? "Create a project to give your team one place to organize its work." : "A workspace admin can create a project. It will appear here when it’s ready."}
+                {canCreate ? "Create a project to give your team one place to organize its work." : "Projects will appear here once you have access."}
               </p>
-              {admin && <div className="mt-5"><CreateProject orgId={orgId} label="Create a project" /></div>}
+              {canCreate && <div className="mt-5"><CreateProject orgId={orgId} label="Create a project" /></div>}
             </div>
             <div aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 hidden w-[39%] place-items-center border-l border-border/55 bg-wash/60 md:grid">
               <div className="relative h-32 w-36">

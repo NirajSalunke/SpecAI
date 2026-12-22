@@ -10,10 +10,11 @@ import { AuthArt } from "../auth/auth-art"
 import { AuthTheme } from "../auth/auth-theme"
 import { WorkspacePicker } from "../auth/workspace-picker"
 import { listProjects } from "./projects-check"
+import { getWorkspaceAccess } from "./rbac-check"
 import { WorkspaceShell } from "./workspace-shell"
 import { WorkspaceTransition } from "./workspace-transition"
 import { WorkspaceProvider } from "./workspace-provider"
-import { roleLabel, type WorkspaceSeed } from "@/src/stores/workspace-ui-store"
+import type { WorkspaceSeed } from "@/src/stores/workspace-ui-store"
 import "../landing.css"
 import "./workspace.css"
 
@@ -28,7 +29,7 @@ async function WorkspaceContent({ children }: { children: ReactNode }) {
   if (!session) {
     return <LandingShell><main className={landingWrap + " py-12"}><p role="alert">Couldn’t verify your session. Refresh to try again.</p></main></LandingShell>
   }
-  const { userId, orgId, orgRole } = session
+  const { userId, orgId } = session
   if (!userId) redirect(authUrl("signin", new URLSearchParams({ redirect_url: workspacePath })))
   if (!orgId) {
     return (
@@ -48,12 +49,15 @@ async function WorkspaceContent({ children }: { children: ReactNode }) {
       </LandingShell>
     )
   }
-  const [result, organization] = await Promise.all([
+  const [result, organization, access] = await Promise.all([
     listProjects(),
     clerkClient().then(client => client.organizations.getOrganization({ organizationId: orgId })).catch(() => null),
+    getWorkspaceAccess(),
   ])
   const seed: WorkspaceSeed = {
-    workspace: { id: orgId, name: organization?.name ?? "Workspace", imageUrl: organization?.imageUrl ?? null, role: roleLabel(orgRole) },
+    workspace: { id: orgId, name: organization?.name ?? "Workspace", imageUrl: organization?.imageUrl ?? null,
+      role: access?.permissions.owner ? "Owner" : "Member",
+      canCreateProject: Boolean(access?.permissions.workspace.includes("project:create")) },
     projects: result.kind === "ok" ? result.projects.map(({ id, name, updatedAt }) => ({ id, name, updatedAt })) : [],
   }
   return (

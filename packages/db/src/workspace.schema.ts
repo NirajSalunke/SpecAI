@@ -16,9 +16,11 @@ const authWriter = pgRole("specai_auth_writer").existing()
 const coreWriter = pgRole("specai_core_writer").existing()
 const ingestionDb = pgRole("specai_ingestion_db").existing()
 const emailLifecycle = pgRole("specai_email_lifecycle").existing()
+const rbacExecutor = pgRole("specai_rbac_executor").existing()
 const instant = (name: string) =>
   timestamp(name, { withTimezone: true, precision: 3 })
 const ingestionScope = sql`nullif(current_setting('app.workspace_id', true), '')::uuid`
+const rbacScope = sql`workspace_id = ${ingestionScope}`
 
 const authAccess = (name: string) =>
   pgPolicy(name, {
@@ -49,6 +51,11 @@ export const workspaces = pgTable(
       sql`starts_with(${workspace.clerkOrgId}, 'org_')`
     ),
     authAccess("auth_workspace_access"),
+    pgPolicy("rbac_executor_workspace", {
+      to: rbacExecutor,
+      for: "select",
+      using: sql`id = ${ingestionScope}`,
+    }),
     pgPolicy("core_workspace_read", {
       to: coreWriter,
       for: "select",
@@ -66,10 +73,15 @@ export const workspaces = pgTable(
       withCheck: sql`false`,
     }),
     pgPolicy("email_lifecycle_workspace_read", {
-      to: emailLifecycle, for: "select", using: sql`id = ${ingestionScope}`,
+      to: emailLifecycle,
+      for: "select",
+      using: sql`id = ${ingestionScope}`,
     }),
     pgPolicy("email_lifecycle_workspace_lock", {
-      to: emailLifecycle, for: "update", using: sql`id = ${ingestionScope}`, withCheck: sql`false`,
+      to: emailLifecycle,
+      for: "update",
+      using: sql`id = ${ingestionScope}`,
+      withCheck: sql`false`,
     }),
   ]
 ).enableRLS()
@@ -92,6 +104,10 @@ export const workspaceMemberships = pgTable(
     deletedAt: instant("deleted_at"),
   },
   (membership) => [
+    unique("workspace_memberships_workspace_id_unique").on(
+      membership.workspaceId,
+      membership.id
+    ),
     index("workspace_memberships_workspace_user").on(
       membership.workspaceId,
       membership.clerkUserId
@@ -100,6 +116,11 @@ export const workspaceMemberships = pgTable(
       .on(membership.workspaceId, membership.clerkUserId)
       .where(sql`${membership.deletedAt} is null`),
     authAccess("auth_workspace_membership_access"),
+    pgPolicy("rbac_executor_scope", {
+      to: rbacExecutor,
+      using: rbacScope,
+      withCheck: rbacScope,
+    }),
   ]
 ).enableRLS()
 
@@ -121,13 +142,26 @@ export const projects = pgTable(
     emailAliasCode: text("email_alias_code"),
   },
   (project) => [
+    pgPolicy("rbac_executor_scope", {
+      to: rbacExecutor,
+      using: rbacScope,
+      withCheck: rbacScope,
+    }),
     unique("projects_email_alias_code_unique").on(project.emailAliasCode),
-    check("project_email_alias_code_format", sql`${project.emailAliasCode} ~ '^[0-9a-f]{16}$'`),
+    check(
+      "project_email_alias_code_format",
+      sql`${project.emailAliasCode} ~ '^[0-9a-f]{16}$'`
+    ),
     pgPolicy("email_lifecycle_project_read", {
-      to: emailLifecycle, for: "select", using: projectScope,
+      to: emailLifecycle,
+      for: "select",
+      using: projectScope,
     }),
     pgPolicy("email_lifecycle_project_update", {
-      to: emailLifecycle, for: "update", using: projectScope, withCheck: projectScope,
+      to: emailLifecycle,
+      for: "update",
+      using: projectScope,
+      withCheck: projectScope,
     }),
     unique("projects_workspace_id_id_unique").on(
       project.workspaceId,

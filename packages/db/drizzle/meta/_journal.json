@@ -57,6 +57,34 @@
       "when": 1797872427928,
       "tag": "0007_inbox_email_domain",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797872427929,
+      "tag": "0008_rbac_foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797872427930,
+      "tag": "0009_rbac_enforcement",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797872427931,
+      "tag": "0010_rbac_cutover",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797872427932,
+      "tag": "0011_email_intake_rbac",
+      "breakpoints": true
     }
   ]
 }

@@ -28,6 +28,7 @@ const receivedEmail = z.object({
   id: z.uuid(),
   to: z.array(z.string()),
   from: z.string(),
+  authentication: z.object({ dmarc: z.string().optional() }).nullish(),
   subject: z.string().nullish(),
   message_id: z.string().nullish(),
   cc: z.array(z.string()).optional(),
@@ -64,6 +65,7 @@ export class CaptureError extends Error {
 export function createResendCapture(
   repository: ReturnType<typeof createEmailIngestionRepository>,
   config: { apiKey: string; storageUrl: string; storageKey: string },
+  authorizeSender: (workspaceId: string, sender: string) => Promise<string | undefined>,
   request = fetch
 ) {
   const storageHeaders: Record<string, string> = { apikey: config.storageKey }
@@ -76,9 +78,8 @@ export function createResendCapture(
     if (!recipient) return "unroutable_recipient"
 
     const deliveryId = event.data.email_id
-    const receipt = await repository.claim(recipient, "resend", deliveryId)
-    if (!receipt) return "inactive_alias"
-    if (receipt.status === "complete") return "duplicate"
+    const destination = await repository.resolveAlias(recipient)
+    if (!destination) return "inactive_alias"
 
     const signal = AbortSignal.timeout(25_000)
     const emailUrl = `https://api.resend.com/emails/receiving/${deliveryId}`
@@ -146,6 +147,15 @@ export function createResendCapture(
     if (email.id !== deliveryId || intakeRecipient(email.to) !== recipient) {
       throw new CaptureError("recipient_mismatch")
     }
+
+    // Consult Resend's receiver verdict. Message headers are supplied by the sender.
+    const sender = z.email().safeParse(email.from.trim().toLowerCase())
+    if (!sender.success || email.authentication?.dmarc !== "pass") return "sender_unverified"
+    const membershipId = await authorizeSender(destination.workspaceId, sender.data)
+    if (!membershipId) return "sender_not_allowed"
+    const receipt = await repository.claim(recipient, "resend", deliveryId, membershipId)
+    if (!receipt) return "sender_not_allowed"
+    if (receipt.status === "complete") return "duplicate"
 
     // Use the full email's attachment order to keep object paths stable across webhook replays.
     const attachments = new Map<
@@ -218,9 +228,10 @@ export function createResendCapture(
     const completed = await repository.complete(
       recipient,
       receipt.emailId,
+      membershipId,
       metadata,
       parts
     )
-    return completed ? "captured" : "inactive_alias"
+    return completed ? "captured" : "completion_denied"
   }
 }

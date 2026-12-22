@@ -3,7 +3,7 @@ import test from "node:test"
 import { createWorkspaceStore, roleLabel, workspaceRoute } from "../src/stores/workspace-ui-store.ts"
 
 const project = { id: "p1", name: "Release plan", updatedAt: "2026-12-12T00:00:00Z" }
-const seed = (id, projects = []) => ({ workspace: { id, name: id, imageUrl: null, role: "Admin" }, projects })
+const seed = (id, projects = []) => ({ workspace: { id, name: id, imageUrl: null, role: "Owner", canCreateProject: true }, projects })
 
 test("seeds a fresh store per mount and replaces server data on refresh", () => {
   const a = createWorkspaceStore(seed("org_a", [project]))
@@ -22,17 +22,21 @@ test("seeds a fresh store per mount and replaces server data on refresh", () => 
   assert.equal(a.getState().drawer, null)
 })
 
-test("only admins can open and retain the project drawer", () => {
+test("project creation permission controls the drawer for Owners and Members", () => {
   const initial = seed("org_a")
   const member = { ...initial, workspace: { ...initial.workspace, role: "Member" } }
+  const denied = { ...member, workspace: { ...member.workspace, canCreateProject: false } }
   const store = createWorkspaceStore(initial)
   store.getState().setDrawer("project")
-  store.getState().reseed(member)
+  store.getState().reseed(denied)
   assert.equal(store.getState().drawer, null)
   store.getState().setDrawer("project")
   assert.equal(store.getState().drawer, null)
   store.getState().setDrawer("workspace")
   assert.equal(store.getState().drawer, "workspace")
+  store.getState().reseed(member)
+  store.getState().setDrawer("project")
+  assert.equal(store.getState().drawer, "project")
 })
 
 test("upsert replaces an existing project id and inserts a new one", () => {

@@ -34,7 +34,7 @@ async function vercelRequestId() {
   }
 }
 
-async function coreRequest(operation: ProjectOperation, path: string, body?: { name: string; description: string | null }) {
+async function coreRequest(operation: ProjectOperation, path: string, body?: { name: string; description?: string | null }) {
   const trace = startCoreLog(operation, await vercelRequestId())
   const base = process.env.CORE_BASE_URL
   const key = process.env.CORE_INTERNAL_API_KEY
@@ -68,7 +68,7 @@ async function coreRequest(operation: ProjectOperation, path: string, body?: { n
     }
     signal = AbortSignal.timeout(6500)
     const response = await fetch(new URL(path, url), {
-      method: body ? "POST" : "GET",
+      method: operation === "projects.rename" ? "PATCH" : (body || operation === "projects.archive") ? "POST" : "GET",
       headers: {
         Authorization: "Bearer " + token,
         "X-Internal-Key": key,
@@ -81,6 +81,10 @@ async function coreRequest(operation: ProjectOperation, path: string, body?: { n
       signal,
     })
     const status = response.status
+    if (operation === "projects.archive" && status === 204) {
+      trace.finish({ status, outcome: "succeeded" })
+      return { status, valid: true }
+    }
     const payload = await response.json().catch((error: unknown) => {
       trace.finish({ ...errorFields(error), status, outcome: "failed", reason: signal?.aborted ? "timeout" : "invalid_json" })
       return undefined
@@ -88,7 +92,7 @@ async function coreRequest(operation: ProjectOperation, path: string, body?: { n
     if (payload === undefined) return { status, payload: null }
 
     const list = operation === "projects.list"
-    const valid = status === (body ? 201 : 200) && (list
+    const valid = status === (operation === "projects.create" ? 201 : 200) && (list
       ? Array.isArray(payload?.projects) && payload.projects.every(isProject)
       : isProject(payload?.project))
     if (valid) {
@@ -134,8 +138,18 @@ export async function getProject(id: string) {
 export async function saveProject(input: { name: string; description: string | null }) {
   const { status, payload, valid } = await coreRequest("projects.create", "/projects", input)
   if (valid) return { project: payload.project as Project }
-  if (status === 403) return { error: "Only workspace admins can create projects." }
+  if (status === 403) return { error: "You don’t have permission to create projects in this workspace." }
   if (status === 400) return { error: "Check the project name and description and try again." }
   if (status === 401) return { error: projectError(status) }
   return { error: "Could not confirm that the project was created. Refresh the project list before retrying." }
+}
+
+export async function changeProject(id: string, action: "rename" | "archive", name?: string) {
+  const path = "/projects/" + encodeURIComponent(id)
+  const result = action === "rename"
+    ? await coreRequest("projects.rename", path, { name: name ?? "" })
+    : await coreRequest("projects.archive", path + "/archive")
+  if (result.valid) return { success: true }
+  return { error: result.status === 403 ? "You don’t have permission to change this project." :
+    result.status === 404 ? "This project is no longer available." : "Couldn’t update the project. Try again." }
 }

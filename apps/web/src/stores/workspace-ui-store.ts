@@ -13,10 +13,13 @@ export function workspaceRoute(path: string) {
 
 type Project = { id: string; name: string; updatedAt: string }
 export type WorkspaceSeed = {
-  workspace: { id: string; name: string; imageUrl: string | null; role: ReturnType<typeof roleLabel> }
+  workspace: { id: string; name: string; imageUrl: string | null; role: "Owner" | "Member"; canCreateProject: boolean }
   projects: Project[]
 }
 type Drawer = "workspace" | "project" | null
+
+export const canCreateProject = (workspace: WorkspaceSeed["workspace"]) =>
+  workspace.canCreateProject
 
 export function createWorkspaceStore(seed: WorkspaceSeed) {
   return createStore<WorkspaceSeed & {
@@ -38,12 +41,12 @@ export function createWorkspaceStore(seed: WorkspaceSeed) {
     focusProjectId: null,
     setFocusProjectId: (focusProjectId) => set({ focusProjectId }),
     setDrawer: (drawer, opener = null) => {
-      if (drawer === "project" && get().workspace.role !== "Admin") return
+      if (drawer === "project" && !canCreateProject(get().workspace)) return
       set(drawer ? { drawer, drawerOpener: opener } : { drawer })
     },
     reseed: (next) => set(state => ({ ...next,
       ...(state.workspace.id !== next.workspace.id ? { drawerOpener: null, focusProjectId: null } : {}),
-      drawer: state.workspace.id === next.workspace.id && (state.drawer !== "project" || next.workspace.role === "Admin") ? state.drawer : null })),
+      drawer: state.workspace.id === next.workspace.id && (state.drawer !== "project" || canCreateProject(next.workspace)) ? state.drawer : null })),
     upsertProject: (project) => set(state => ({
       projects: [...state.projects.filter(item => item.id !== project.id), project],
     })),

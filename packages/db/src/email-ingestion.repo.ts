@@ -31,11 +31,11 @@ export function createEmailIngestionRepository(db: PostgresJsDatabase) {
       `)
       return destination
     },
-    async claim(recipient: string, provider: string, deliveryId: string) {
+    async claim(recipient: string, provider: string, deliveryId: string, membershipId: string) {
       const [receipt] = await db.execute<IntakeClaim>(sql`
         select email_id as "emailId", alias_id as "aliasId", workspace_id as "workspaceId",
           project_id as "projectId", status
-        from public.claim_intake_email(${recipient}, ${provider}, ${deliveryId})
+        from rbac.claim_intake_email(${recipient}, ${provider}, ${deliveryId}, ${membershipId}::uuid)
       `)
       if (!receipt) return undefined
       return {
@@ -47,6 +47,7 @@ export function createEmailIngestionRepository(db: PostgresJsDatabase) {
     async complete(
       recipient: string,
       emailId: string,
+      membershipId: string,
       metadata: InboundEmailMetadata,
       attachments: IntakeAttachment[]
     ) {
@@ -59,7 +60,7 @@ export function createEmailIngestionRepository(db: PostgresJsDatabase) {
         disposition: part.disposition,
       }))
       const [result] = await db.execute<{ completed: boolean }>(sql`
-        select public.complete_intake_email(${recipient}, ${emailId}::uuid,
+        select rbac.complete_intake_email(${recipient}, ${emailId}::uuid, ${membershipId}::uuid,
           ${JSON.stringify(metadata)}::jsonb, ${JSON.stringify(parts)}::jsonb) as completed
       `)
       return result?.completed === true

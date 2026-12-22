@@ -7,6 +7,7 @@ import { drizzle } from "drizzle-orm/postgres-js"
 import { migrate } from "drizzle-orm/postgres-js/migrator"
 import postgres from "postgres"
 import { checkProjectIsolation, scoped } from "./project-isolation.mjs"
+import { checkOwnerBootstrap } from "./rbac-owner-bootstrap.mjs"
 import { changelogSyncState } from "../dist/changelog.schema.js"
 import { syncChangelog } from "../dist/changelog.repo.js"
 import { createChangelogDeliveries } from "../dist/changelog-delivery.repo.js"
@@ -53,6 +54,107 @@ test("migration isolates a real core login and denies the Supabase API roles", a
     await migrate(drizzle(sql), { migrationsFolder })
     await migrate(drizzle(sql), { migrationsFolder })
 
+    await t.test("new workspaces bootstrap their exact Clerk creator membership once", async () => {
+      const rollback = new Error("Discard Owner bootstrap fixture")
+      await assert.rejects(sql.begin(async tx => {
+        await checkOwnerBootstrap(tx)
+        throw rollback
+      }), error => error === rollback)
+    })
+
+    await t.test("RBAC roles seed without grants and the legacy backfill stays reviewable", async () => {
+      const [tenant] = await sql`insert into public.workspaces
+        (clerk_org_id, name, clerk_updated_at, clerk_event_at)
+        values ('org_rbac_foundation', 'RBAC', now(), now()) returning id`
+      const [otherTenant] = await sql`insert into public.workspaces
+        (clerk_org_id, name, clerk_updated_at, clerk_event_at)
+        values ('org_rbac_foundation_other', 'Other RBAC', now(), now()) returning id`
+      const roles = await sql`select id, kind from rbac.roles where workspace_id = ${tenant.id} order by kind`
+      assert.deepEqual(roles.map(({ kind }) => kind), ["owner", "viewer"])
+      const [owner, viewer] = roles
+      const viewerPermissions = await sql`select permission_key from rbac.role_permissions
+        where workspace_id = ${tenant.id} and role_id = ${viewer.id}`
+      assert.deepEqual([...viewerPermissions], [{ permission_key: "project:read" }])
+      const [otherViewer] = await sql`select id from rbac.roles where workspace_id = ${otherTenant.id} and kind = 'viewer'`
+      const addMember = async (workspaceId, name, role, removed = false) => {
+        const [membership] = await sql`insert into public.workspace_memberships
+          (workspace_id, clerk_membership_id, clerk_user_id, role, clerk_updated_at, clerk_event_at, deleted_at)
+          values (${workspaceId}, ${`orgmem_rbac_${name}`}, ${`user_rbac_${name}`}, ${role}, now(), now(),
+            case when ${removed} then now() end) returning id`
+        return membership.id
+      }
+      const admin = await addMember(tenant.id, "admin", "admin")
+      const member = await addMember(tenant.id, "member", "member")
+      const unknown = await addMember(tenant.id, "unknown", "future_role")
+      await addMember(tenant.id, "removed", "admin", true)
+      const otherMember = await addMember(otherTenant.id, "other", "member")
+      const [project] = await sql`insert into public.projects (workspace_id, name, created_by_clerk_user_id)
+        values (${otherTenant.id}, 'Other project', 'user_rbac_other') returning id`
+
+      const candidates = await sql`select membership_id, proposed_role_id, scope_type
+        from rbac.legacy_backfill_candidates where workspace_id = ${tenant.id}`
+      assert.deepEqual(Object.fromEntries(candidates.map(row => [row.membership_id, [row.proposed_role_id, row.scope_type]])), {
+        [admin]: [owner.id, "all"], [member]: [viewer.id, "all"], [unknown]: [null, "all"],
+      })
+      const [unassigned] = await sql`select count(*)::int as count from rbac.assignments`
+      assert.equal(unassigned.count, 0, "The migration must leave membership grants to the approved cutover")
+
+      const assign = (workspace, membership, role, kind, scope) => sql`insert into rbac.assignments
+        (workspace_id, membership_id, role_id, role_kind, scope_type)
+        values (${workspace}, ${membership}, ${role}, ${kind}, ${scope})`
+      await assert.rejects(assign(tenant.id, member, otherViewer.id, "viewer", "all"), { code: "23503" })
+      await assert.rejects(assign(tenant.id, otherMember, viewer.id, "viewer", "all"), { code: "23503" })
+      await assert.rejects(assign(tenant.id, admin, owner.id, "owner", "selected"), { code: "23514" })
+      await assert.rejects(sql`insert into rbac.role_permissions (workspace_id, role_id, role_kind, permission_key)
+        values (${tenant.id}, ${viewer.id}, 'viewer', 'project:change')`, { code: "23514" })
+
+      const rollback = new Error("Discard fixture grants")
+      await assert.rejects(sql.begin(async tx => {
+        const apply = () => tx`insert into rbac.assignments (workspace_id, membership_id, role_id, role_kind, scope_type)
+          select workspace_id, membership_id, proposed_role_id, proposed_role_kind, scope_type
+          from rbac.legacy_backfill_candidates where workspace_id = ${tenant.id} and proposed_role_id is not null
+          on conflict (workspace_id, membership_id, role_id, scope_type) do nothing returning id`
+        assert.equal((await apply()).length, 2)
+        assert.equal((await apply()).length, 0)
+        const [selected] = await tx`insert into rbac.assignments (workspace_id, membership_id, role_id, role_kind, scope_type)
+          values (${tenant.id}, ${member}, ${viewer.id}, 'viewer', 'selected') returning id`
+        const [all] = await tx`select id from rbac.assignments where membership_id = ${member} and scope_type = 'all'`
+        assert.equal((await tx`select 1 from rbac.assignment_projects where assignment_id = ${selected.id}`).length, 0)
+        await assert.rejects(tx.savepoint(sp => sp`insert into rbac.assignment_projects (workspace_id, assignment_id, project_id)
+          values (${tenant.id}, ${selected.id}, ${project.id})`), { code: "23503" })
+        const [sameProject] = await tx`insert into public.projects (workspace_id, name, created_by_clerk_user_id)
+          values (${tenant.id}, 'Same workspace', 'user_rbac_member') returning id`
+        await assert.rejects(tx.savepoint(sp => sp`insert into rbac.assignment_projects (workspace_id, assignment_id, project_id)
+          values (${tenant.id}, ${all.id}, ${sameProject.id})`), { code: "23503" })
+        await tx`insert into rbac.assignment_projects (workspace_id, assignment_id, project_id)
+          values (${tenant.id}, ${selected.id}, ${sameProject.id})`
+        throw rollback
+      }), error => error === rollback)
+      assert.equal((await sql`select 1 from rbac.assignments`).length, 0)
+    })
+
+    await t.test("private RBAC grants expose only the required entry points", async () => {
+      for (const role of [...apiRoles, "specai_auth_writer", "specai_core_writer", "specai_ingestion_writer"]) {
+        const [grants] = await sql`select has_schema_privilege(${role}, 'rbac', 'USAGE') as schema_usage,
+          has_table_privilege(${role}, 'rbac.assignments', 'SELECT, INSERT, UPDATE, DELETE') as assignment_access,
+          has_function_privilege(${role}, 'rbac.on_workspace_created()', 'EXECUTE') as seed_execute,
+          pg_has_role(${role}, 'specai_rbac_seed', 'MEMBER') as inherits_seed,
+          pg_has_role(${role}, 'specai_rbac_executor', 'MEMBER') as inherits_executor,
+          has_function_privilege(${role}, 'rbac.evaluate_permission(uuid,uuid,uuid,text)', 'EXECUTE') as evaluate,
+          has_function_privilege(${role}, 'rbac.manage(uuid,uuid,text,uuid,uuid,jsonb)', 'EXECUTE') as dispatcher,
+          has_function_privilege(${role}, 'rbac.create_role(uuid,uuid,uuid,uuid,jsonb)', 'EXECUTE') as manage`
+        const auth = role === "specai_auth_writer"
+        const core = role === "specai_core_writer"
+        assert.deepEqual(grants, { schema_usage: auth || core, assignment_access: false, seed_execute: false,
+          inherits_seed: false, inherits_executor: false, evaluate: core, dispatcher: false, manage: auth }, role)
+      }
+      const [seed] = await sql`select rolcanlogin, rolbypassrls,
+        has_schema_privilege(oid, 'rbac', 'CREATE') as schema_create,
+        has_table_privilege(oid, 'rbac.assignments', 'SELECT, INSERT, UPDATE, DELETE') as assignment_access
+        from pg_roles where rolname = 'specai_rbac_seed'`
+      assert.deepEqual(seed, { rolcanlogin: false, rolbypassrls: false, schema_create: false, assignment_access: false })
+    })
+
     await sql`create table public.unrelated_fixture (id integer primary key)`
     const password = randomBytes(32).toString("hex")
     // CREATE ROLE requires a password literal. Both values here are generated hex.
@@ -67,6 +169,95 @@ test("migration isolates a real core login and denies the Supabase API roles", a
     const [identity] = await core`select current_user, session_user`
     assert.equal(identity.current_user, login)
     assert.equal(identity.session_user, login)
+
+    await t.test("RBAC revocations and Owner demotions serialize with concurrent writes", async () => {
+      const [workspace] = await sql`insert into public.workspaces
+        (clerk_org_id, name, clerk_updated_at, clerk_event_at)
+        values ('org_rbac_concurrency', 'RBAC concurrency', now(), now()) returning id`
+      const [owner, secondOwner, developer] = await sql`insert into public.workspace_memberships
+        (workspace_id, clerk_membership_id, clerk_user_id, role, clerk_updated_at, clerk_event_at)
+        values (${workspace.id}, 'orgmem_rbac_owner_a', 'user_rbac_owner_a', 'admin', now(), now()),
+          (${workspace.id}, 'orgmem_rbac_owner_b', 'user_rbac_owner_b', 'admin', now(), now()),
+          (${workspace.id}, 'orgmem_rbac_writer', 'user_rbac_writer', 'member', now(), now()) returning id`
+      await sql`insert into rbac.assignments (workspace_id, membership_id, role_id, role_kind, scope_type)
+        select r.workspace_id, m.id, r.id, r.kind, 'all' from rbac.roles r
+        join public.workspace_memberships m on m.workspace_id = r.workspace_id
+        where r.workspace_id = ${workspace.id} and r.kind = 'owner' and m.id in (${owner.id}, ${secondOwner.id})`
+      const [project] = await sql`insert into public.projects (workspace_id, name, created_by_clerk_user_id)
+        values (${workspace.id}, 'Initial project', 'user_rbac_owner_a') returning id`
+      const [role] = await sql`insert into rbac.roles (workspace_id, name) values (${workspace.id}, 'Developer')
+        returning id`
+      await sql`insert into rbac.role_permissions (workspace_id, role_id, role_kind, permission_key)
+        values (${workspace.id}, ${role.id}, 'custom', 'project:read'), (${workspace.id}, ${role.id}, 'custom', 'project:change')`
+      const [assignment] = await sql`insert into rbac.assignments (workspace_id, membership_id, role_id, role_kind, scope_type)
+        values (${workspace.id}, ${developer.id}, ${role.id}, 'custom', 'all') returning id`
+
+      // Separate client connections are required to contend on the same advisory lock.
+      await sql`grant specai_auth_writer to current_user with inherit false, set true`
+      const contender = postgres(url.href, { max: 1, prepare: false })
+      const asAuth = (client, run) => client.begin(async tx => {
+        await tx`set local role specai_auth_writer`
+        await tx`select set_config('app.workspace_id', ${workspace.id}, true)`
+        return run(tx)
+      })
+      async function waitForContender(observer, holderPid) {
+        for (let attempt = 0; attempt < 100; attempt++) {
+          const [lock] = await observer`select exists(select from pg_locks blocked
+            join pg_locks held using (locktype, database, classid, objid, objsubid)
+            where blocked.locktype = 'advisory' and not blocked.granted and held.granted
+              and held.pid = ${holderPid}) as waiting`
+          if (lock.waiting) return
+          await new Promise(resolve => setTimeout(resolve, 10))
+        }
+        assert.fail("expected a waiter on the workspace lock")
+      }
+      try {
+        const repo = createProjectsRepository(drizzle(core))
+        let write
+        await asAuth(sql, async tx => {
+          await tx`select rbac.revoke_assignment(${workspace.id}, ${owner.id}, ${developer.id}, ${assignment.id}, '{}')`
+          // Hold the revocation transaction open until the project mutation waits on its lock.
+          write = repo.rename(workspace.id, project.id, "user_rbac_writer", "Denied edit", undefined, developer.id)
+          void write.catch(() => undefined)
+          const [holder] = await tx`select pg_backend_pid() as pid`
+          await waitForContender(contender, holder.pid)
+        })
+        assert.equal(await write, undefined)
+        const [after] = await sql`select name from public.projects where id = ${project.id}`
+        assert.equal(after.name, "Initial project")
+
+        await sql`insert into rbac.assignments (id, workspace_id, membership_id, role_id, role_kind, scope_type)
+          values (${assignment.id}, ${workspace.id}, ${developer.id}, ${role.id}, 'custom', 'all')`
+        let revoke
+        await core.begin(async tx => {
+          await tx`select set_config('app.workspace_id', ${workspace.id}, true)`
+          const [holder] = await tx`select rbac.lock_workspace(${workspace.id}) as locked, pg_backend_pid() as pid`
+          assert.ok(holder.locked)
+          revoke = asAuth(contender, auth => auth`select rbac.revoke_assignment(
+            ${workspace.id}, ${owner.id}, ${developer.id}, ${assignment.id}, '{}')`)
+          void revoke.catch(() => undefined)
+          await waitForContender(sql, holder.pid)
+          const [decision] = await tx`select * from rbac.evaluate_permission(
+            ${workspace.id}, ${developer.id}, ${project.id}, 'project:change')`
+          assert.ok(decision.allowed, "revocation must wait for the project write")
+          await tx`update public.projects set name = 'Allowed edit' where workspace_id = ${workspace.id} and id = ${project.id}`
+        })
+        await revoke
+        const [final] = await sql`select name from public.projects where id = ${project.id}`
+        assert.equal(final.name, "Allowed edit")
+
+        const demote = (client, membershipId) => asAuth(client, tx =>
+          tx`select rbac.revoke_owner(${workspace.id}, ${membershipId}, ${membershipId}, NULL, '{}')`)
+        const results = await Promise.allSettled([demote(sql, owner.id), demote(contender, secondOwner.id)])
+        assert.equal(results.filter(result => result.status === "fulfilled").length, 1)
+        assert.equal(results.find(result => result.status === "rejected")?.reason.code, "23514")
+        const [remaining] = await sql`select count(*)::int as count from rbac.assignments
+          where workspace_id = ${workspace.id} and role_kind = 'owner'`
+        assert.equal(remaining.count, 1)
+      } finally {
+        await contender.end()
+      }
+    })
     const [workspace] = await sql`insert into public.workspaces
       (clerk_org_id, name, clerk_updated_at, clerk_event_at)
       values ('org_fixture', 'Fixture', now(), now()) returning id`
@@ -307,6 +498,20 @@ test("migration isolates a real core login and denies the Supabase API roles", a
           values (${workspace.id}, ${project.id}, ${address}) returning id`
         await sql`insert into public.project_email_aliases (workspace_id, project_id, address)
           values (${other.id}, ${otherProject.id}, ${otherAddress})`
+        const [sender] = await sql`insert into public.workspace_memberships
+          (workspace_id, clerk_membership_id, clerk_user_id, role, clerk_updated_at, clerk_event_at)
+          values (${workspace.id}, 'orgmem_email_sender', 'user_email_sender', 'member', now(), now()) returning id`
+        const [senderRole] = await sql`insert into rbac.roles (workspace_id, name, kind)
+          values (${workspace.id}, 'Intake sender', 'custom') returning id`
+        await sql`insert into rbac.role_permissions (workspace_id, role_id, role_kind, permission_key)
+          values (${workspace.id}, ${senderRole.id}, 'custom', 'project:read'),
+            (${workspace.id}, ${senderRole.id}, 'custom', 'project:email_intake')`
+        const [senderGrant] = await sql`insert into rbac.assignments (workspace_id, membership_id, role_id, role_kind, scope_type)
+          values (${workspace.id}, ${sender.id}, ${senderRole.id}, 'custom', 'selected') returning id`
+        await sql`insert into rbac.assignment_projects (workspace_id, assignment_id, project_id)
+          values (${workspace.id}, ${senderGrant.id}, ${project.id})`
+        const claim = (recipient, delivery) => repo.claim(recipient, "fixture", delivery, sender.id)
+        const complete = (recipient, emailId, metadata, parts) => repo.complete(recipient, emailId, sender.id, metadata, parts)
         await assert.rejects(sql`insert into public.project_email_aliases (workspace_id, project_id, address)
           values (${other.id}, ${project.id}, 'mislinked@example.test')`, { code: "23503" })
         await assert.rejects(sql`insert into public.inbound_emails (workspace_id, project_id, alias_id, provider, delivery_id)
@@ -325,7 +530,12 @@ test("migration isolates a real core login and denies the Supabase API roles", a
             const [result] = await sql`select has_function_privilege(${role}, ${"public." + routine}, 'EXECUTE') as allowed`
             assert.equal(result.allowed, false, `${role} has access to ${routine}`)
           }
+          for (const routine of ["claim_intake_email(text,text,text,uuid)", "complete_intake_email(text,uuid,uuid,jsonb,jsonb)"]) {
+            const [result] = await sql`select has_function_privilege(${role}, ${"rbac." + routine}, 'EXECUTE') as allowed`
+            assert.equal(result.allowed, false, `${role} has access to ${routine}`)
+          }
         }
+        await assert.rejects(ingestion`select * from public.claim_intake_email(${address}, 'fixture', 'bypass')`, { code: "42501" })
         const [grant] = await sql`select
           has_column_privilege('specai_ingestion_db', 'public.projects', 'id', 'UPDATE') as lock_column,
           has_column_privilege('specai_ingestion_db', 'public.projects', 'name', 'UPDATE') as name_column,
@@ -333,42 +543,43 @@ test("migration isolates a real core login and denies the Supabase API roles", a
         assert.deepEqual(grant, { lock_column: true, name_column: false, owner_member: false })
 
         assert.equal(await repo.resolveAlias("missing@example.test"), undefined)
-        assert.equal(await repo.claim("missing@example.test", "fixture", "unknown"), undefined)
+        assert.equal(await claim("missing@example.test", "unknown"), undefined)
+        assert.equal(await claim(otherAddress, "wrong-project"), undefined)
         assert.deepEqual(await repo.resolveAlias(address.toUpperCase()), {
           aliasId: alias.id, projectId: project.id, workspaceId: workspace.id,
         })
         const [scope] = await ingestion`select nullif(current_setting('app.workspace_id', true), '') as workspace,
           nullif(current_setting('app.ingest_recipient', true), '') as recipient`
         assert.deepEqual(scope, { workspace: null, recipient: null })
-        const capture = await repo.claim(address, "fixture", "delivery-1")
+        const capture = await claim(address, "delivery-1")
         assert.equal(capture.workspaceId, workspace.id)
         assert.equal(capture.projectId, project.id)
-        assert.deepEqual(await repo.claim(address, "fixture", "delivery-1"), capture)
-        assert.equal(await repo.complete(otherAddress, capture.emailId, {}, []), false)
+        assert.deepEqual(await claim(address, "delivery-1"), capture)
+        assert.equal(await complete(otherAddress, capture.emailId, {}, []), false)
         await ingestion.begin(async tx => {
           await tx`select set_config('app.ingest_recipient', ${otherAddress}, true),
             set_config('app.workspace_id', ${other.id}, true)`
-          const [scopedClaim] = await tx`select email_id from public.claim_intake_email(${address}, 'fixture', 'delivery-1')`
+          const [scopedClaim] = await tx`select email_id from rbac.claim_intake_email(${address}, 'fixture', 'delivery-1', ${sender.id})`
           assert.equal(scopedClaim.email_id, capture.emailId)
           const [restored] = await tx`select current_setting('app.workspace_id', true) as workspace,
             current_setting('app.ingest_recipient', true) as recipient`
           assert.deepEqual(restored, { workspace: other.id, recipient: otherAddress })
 
           await tx`select set_config('app.workspace_id', ${workspace.id}, true)`
-          const [result] = await tx`select public.complete_intake_email(${otherAddress}, ${capture.emailId},
+          const [result] = await tx`select rbac.complete_intake_email(${otherAddress}, ${capture.emailId}, ${sender.id},
             '{}'::jsonb, '[]'::jsonb) as completed`
           assert.equal(result.completed, false)
         })
 
         const attachment = { partIndex: 1, fileName: "fixture.txt", contentType: "text/plain", byteSize: 5 }
-        await assert.rejects(repo.complete(address, capture.emailId, {}, [attachment, attachment]), { code: "23505" })
-        assert.equal((await repo.claim(address, "fixture", "delivery-1")).status, "processing")
-        assert.equal(await repo.complete(address, capture.emailId, { messageId: "<fixture@example.test>", text: "Fixture" }, [attachment]), true)
-        assert.equal(await repo.complete(address, capture.emailId, { text: "Replay" }, []), true)
+        await assert.rejects(complete(address, capture.emailId, {}, [attachment, attachment]), { code: "23505" })
+        assert.equal((await claim(address, "delivery-1")).status, "processing")
+        assert.equal(await complete(address, capture.emailId, { messageId: "<fixture@example.test>", text: "Fixture" }, [attachment]), true)
+        assert.equal(await complete(address, capture.emailId, { text: "Replay" }, []), true)
         const [saved] = await sql`select status, metadata, raw_object_path from public.inbound_emails where id = ${capture.emailId}`
         assert.deepEqual(saved, {
           status: "complete",
-          metadata: { messageId: "<fixture@example.test>", text: "Fixture" },
+          metadata: { messageId: "<fixture@example.test>", text: "Fixture", senderMembershipId: sender.id },
           raw_object_path: capture.objectPrefix + "/original.eml",
         })
         const attachmentRows = await sql`select object_path, file_name, byte_size::int as byte_size
@@ -377,10 +588,13 @@ test("migration isolates a real core login and denies the Supabase API roles", a
           { object_path: capture.objectPrefix + "/attachments/1", file_name: "fixture.txt", byte_size: 5 },
         ])
 
-        const pending = await repo.claim(address, "fixture", "pending")
+        const pending = await claim(address, "pending")
+        await sql`update public.workspace_memberships set deleted_at = now() where id = ${sender.id}`
+        assert.equal(await complete(address, pending.emailId, {}, []), false)
+        assert.equal(await claim(address, "revoked"), undefined)
         await sql`update public.project_email_aliases set disabled_at = now(), is_primary = false where id = ${alias.id}`
         assert.equal(await repo.resolveAlias(address), undefined)
-        assert.equal(await repo.complete(address, pending.emailId, {}, []), false)
+        assert.equal(await complete(address, pending.emailId, {}, []), false)
         await sql`update public.projects set archived_at = now() where id = ${otherProject.id}`
         assert.equal(await repo.resolveAlias(otherAddress), undefined)
         await sql`update public.projects set archived_at = null where id = ${otherProject.id}`

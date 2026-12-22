@@ -27,7 +27,6 @@ function ProfileCard({ label, name, email, image, role }: {
             <p className="break-words text-sm text-muted-foreground">{role ?? email ?? "No email address"}</p>
           </div>
         </div>
-        {role && role !== "Admin" && <p className="mt-4 text-sm text-muted-foreground">Workspace admins manage workspace settings.</p>}
       </CardContent>
     </Card>
   )

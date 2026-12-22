@@ -1,5 +1,6 @@
 import { createApp } from "./app.js"
 import { createAuthClient, createProjectsRouter } from "./projects.js"
+import { createWorkspaceAccessRouter } from "./workspace-access.js"
 import { readEnv } from "./env.js"
 import { createLogger, errorFields } from "@workspace/logger"
 import {
@@ -45,7 +46,10 @@ const projects = connection && env.AUTH_SERVICE_URL && env.AUTH_INTERNAL_API_KEY
   ? createProjectsRouter(createProjectsRepository(connection.db),
       createAuthClient(env.AUTH_SERVICE_URL, env.AUTH_INTERNAL_API_KEY, undefined, logger))
   : undefined
-const app = createApp(env.CORE_INTERNAL_API_KEY, changelog, delivery, projects, logger)
+const workspaceAccess = env.AUTH_SERVICE_URL && env.AUTH_INTERNAL_API_KEY
+  ? createWorkspaceAccessRouter(env.AUTH_SERVICE_URL, env.AUTH_INTERNAL_API_KEY)
+  : undefined
+const app = createApp(env.CORE_INTERNAL_API_KEY, changelog, delivery, projects, logger, workspaceAccess)
 const server = app.listen(env.PORT, "0.0.0.0", () => {
   logger.log({ event: "startup", level: "info", fields: { outcome: "listening", port: env.PORT } })
 })
