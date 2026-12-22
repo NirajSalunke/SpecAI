@@ -17,8 +17,20 @@ export function readEnv(env: NodeJS.ProcessEnv, { local = false } = {}) {
   const apiKey = env.RESEND_API_KEY?.trim()
   const storageUrl = env.INGESTION_SUPABASE_URL?.trim()
   const storageKey = env.INGESTION_SUPABASE_SECRET_KEY?.trim()
+  const authUrl = env.AUTH_SERVICE_URL?.trim()
+  const authKey = env.AUTH_INTERNAL_API_KEY?.trim()
   const logging = nodeLogOptions(env)
   if (!signingSecret) return { port, logging, resend: undefined }
+  if (!authUrl || !authKey || !/^\S{32,}$/.test(authKey) || !URL.canParse(authUrl)) {
+    throw new Error("Set AUTH_SERVICE_URL and AUTH_INTERNAL_API_KEY for sender verification.")
+  }
+  const authOrigin = new URL(authUrl)
+  const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(authOrigin.hostname)
+  if (authOrigin.pathname !== "/" || authOrigin.username || authOrigin.password ||
+    authOrigin.search || authOrigin.hash ||
+    !(authOrigin.protocol === "https:" || (loopback && authOrigin.protocol === "http:"))) {
+    throw new Error("Expected an HTTPS Auth origin or an HTTP loopback origin.")
+  }
   if (!databaseUrl || !apiKey || !storageUrl || !storageKey) {
     throw new Error(
       "Set the ingestion database URL, Supabase URL and secret key, and Resend API key to enable the webhook."
@@ -35,6 +47,6 @@ export function readEnv(env: NodeJS.ProcessEnv, { local = false } = {}) {
   return {
     port,
     logging,
-    resend: { databaseUrl, signingSecret, apiKey, storageUrl, storageKey },
+    resend: { databaseUrl, signingSecret, apiKey, storageUrl, storageKey, authUrl, authKey },
   }
 }

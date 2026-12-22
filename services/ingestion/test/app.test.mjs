@@ -37,5 +37,7 @@ test("rejects invalid configured ports", () => {
 test("the webhook stays disabled until its signing secret is configured", () => {
   const env = { INGESTION_DATABASE_URL: "postgres://fixture", INGESTION_SUPABASE_URL: "https://storage.example" }
   assert.equal(readEnv(env).resend, undefined)
-  assert.throws(() => readEnv({ ...env, RESEND_WEBHOOK_SECRET: "whsec_fixture" }), /enable the webhook/)
+  assert.throws(() => readEnv({ ...env, RESEND_WEBHOOK_SECRET: "whsec_fixture" }), /AUTH_SERVICE_URL/)
+  assert.throws(() => readEnv({ ...env, RESEND_WEBHOOK_SECRET: "whsec_fixture",
+    AUTH_SERVICE_URL: "http://127.0.0.1:3100", AUTH_INTERNAL_API_KEY: "a".repeat(32) }), /enable the webhook/)
 })

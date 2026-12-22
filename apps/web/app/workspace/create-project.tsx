@@ -13,9 +13,10 @@ import { FormDrawer } from "@/components/form-drawer"
 import { createProject, type CreateProjectState } from "./project-actions"
 import { projectDescriptionLimit, validateProject } from "./project-validation"
 import { useWorkspace } from "./workspace-provider"
+import { canCreateProject } from "@/src/stores/workspace-ui-store"
 
 export function CreateProject({ label = "New project" }: { orgId: string; label?: string }) {
-  const admin = useWorkspace(state => state.workspace.role === "Admin")
+  const admin = useWorkspace(state => canCreateProject(state.workspace))
   const setDrawer = useWorkspace(state => state.setDrawer)
   if (!admin) return null
   return <Button onClick={event => setDrawer("project", event.currentTarget)} className="min-h-11 rounded-evidence px-4 text-sm font-semibold"><Plus aria-hidden="true" />{label}</Button>
@@ -24,7 +25,7 @@ export function CreateProject({ label = "New project" }: { orgId: string; label?
 export function ProjectDrawer() {
   const workspace = useWorkspace(state => state.workspace)
   const [revision, setRevision] = useState(0)
-  if (workspace.role !== "Admin") return null
+  if (!canCreateProject(workspace)) return null
   return <ProjectForm key={workspace.id + ":" + revision} orgId={workspace.id} reset={() => setRevision(value => value + 1)} />
 }
 

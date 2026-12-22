@@ -8,6 +8,7 @@ import { requestLogging } from "@workspace/logger/express"
 import { createApp } from "../dist/app.js"
 import { readEnv } from "../dist/env.js"
 import { createAuthClient, createProjectsRouter } from "../dist/projects.js"
+import { createWorkspaceAccessRouter } from "../dist/workspace-access.js"
 
 const key = "c".repeat(32)
 const authKey = "a".repeat(32)
@@ -24,10 +25,57 @@ async function listen(t, app) {
   return "http://127.0.0.1:" + server.address().port
 }
 
+test("workspace access uses Core credentials at the web boundary and only relays RBAC routes", async t => {
+  const calls = []
+  const authApp = express()
+  authApp.use(express.json())
+  authApp.use((req, res) => {
+    calls.push([req.method, req.path, req.get("x-internal-key"), req.get("authorization"), req.body])
+    res.status(req.method === "POST" ? 201 : 200).json({ ok: true })
+  })
+  const authOrigin = await listen(t, authApp)
+  const { logger } = capture()
+  const origin = await listen(t, createApp(key, undefined, undefined, undefined, logger,
+    createWorkspaceAccessRouter(authOrigin, authKey)))
+  function request(path, { internalKey = key, token = "Bearer session", method = "GET", body } = {}) {
+    return fetch(origin + "/workspace-access" + path, {
+      method,
+      headers: {
+        "x-internal-key": internalKey,
+        ...(token ? { authorization: token } : {}),
+        ...(body ? { "content-type": "application/json" } : {}),
+      },
+      body: body && JSON.stringify(body),
+    })
+  }
+
+  const ownPermissions = "/me/effective-permissions"
+  assert.equal((await request(ownPermissions, { internalKey: authKey })).status, 401)
+  assert.equal((await request(ownPermissions, { token: null })).status, 401)
+  assert.equal((await request("/actor/write", { method: "POST" })).status, 404)
+  assert.equal((await request(ownPermissions, { method: "DELETE" })).status, 404)
+  assert.deepEqual(calls, [])
+
+  const own = await request(ownPermissions)
+  assert.equal(own.status, 200)
+  assert.equal(own.headers.get("cache-control"), "private, no-store")
+  assert.deepEqual(await own.json(), { ok: true })
+  const roles = "/workspaces/" + randomUUID() + "/roles"
+  const body = { name: "Developer", permissions: ["project:read"] }
+  const created = await request(roles, { method: "POST", body })
+  assert.equal(created.status, 201)
+  assert.deepEqual(await created.json(), { ok: true })
+  assert.deepEqual(calls, [
+    ["GET", "/internal/rbac" + ownPermissions, authKey, "Bearer session", undefined],
+    ["POST", "/internal/rbac" + roles, authKey, "Bearer session", body],
+  ])
+})
+
 test("projects forward actions, validate input and enforce the authorized workspace", async t => {
   const calls = []
   const rows = []
   const workspaceId = randomUUID()
+  const membershipId = randomUUID()
   const other = randomUUID()
   const hidden = randomUUID()
   const active = new Set([workspaceId, other])
@@ -52,7 +100,7 @@ test("projects forward actions, validate input and enforce the authorized worksp
     if (bearer === "Bearer outage") throw new Error("Auth unavailable")
     if (bearer === "Bearer member" && action === "project:create") return { status: 403, code: "forbidden" }
     const id = bearer === "Bearer other" ? other : bearer === "Bearer deleted" ? hidden : workspaceId
-    return { status: 200, actor: { workspaceId: id, clerkUserId: "user_test" } }
+    return { status: 200, actor: { workspaceId: id, clerkUserId: "user_test", membershipId } }
   }
   const origin = await listen(t, createApp(key, undefined, undefined, createProjectsRouter(repo, authorize), logger))
   const request = (path = "", token = "admin", body, internalKey = key) => fetch(origin + "/projects" + path, {
@@ -112,6 +160,7 @@ test("projects forward actions, validate input and enforce the authorized worksp
 
 test("project lifecycle routes use admin actions and the verified tenant and actor", async t => {
   const workspaceId = randomUUID()
+  const membershipId = randomUUID()
   const projectId = randomUUID()
   const calls = []
   const repo = {
@@ -130,7 +179,7 @@ test("project lifecycle routes use admin actions and the verified tenant and act
   const authorize = async (bearer, action) => {
     actions.push(action)
     if (bearer === "Bearer member") return { status: 403, code: "forbidden" }
-    return { status: 200, actor: { workspaceId, clerkUserId: "user_admin" } }
+    return { status: 200, actor: { workspaceId, clerkUserId: "user_admin", membershipId } }
   }
   const origin = await listen(t, createApp(key, undefined, undefined, createProjectsRouter(repo, authorize), logger))
   const requestId = randomUUID()
@@ -149,19 +198,20 @@ test("project lifecycle routes use admin actions and the verified tenant and act
   const renamed = await request("PATCH", projectId, "admin", { name: "  New  name ", workspaceId: randomUUID() })
   assert.equal(renamed.status, 200)
   assert.equal((await renamed.json()).project.name, "New name")
-  assert.deepEqual(calls[0], [workspaceId, projectId, "user_admin", "New name", requestId])
+  assert.deepEqual(calls[0], [workspaceId, projectId, "user_admin", "New name", requestId, membershipId])
   assert.equal((await request("POST", projectId + "/archive", "admin")).status, 204)
-  assert.deepEqual(calls[1], [workspaceId, projectId, "user_admin", requestId])
+  assert.deepEqual(calls[1], [workspaceId, projectId, "user_admin", requestId, membershipId])
   assert.equal((await request("POST", randomUUID() + "/archive", "admin")).status, 404)
 })
 
 test("Auth client sends the bearer and dedicated key, handles denials and fails closed", async t => {
   const workspaceId = randomUUID()
+  const membershipId = randomUUID()
   const requestId = randomUUID()
   const { logger, logs } = capture()
-  let response = () => Response.json({ allowed: true, actor: { workspaceId, clerkUserId: "user_test" } })
+  let response = () => Response.json({ allowed: true, actor: { workspaceId, clerkUserId: "user_test", membershipId } })
   t.mock.method(globalThis, "fetch", async (url, options) => {
-    assert.equal(url.href, "http://127.0.0.1:3100/internal/authorize")
+    assert.equal(url.href, "http://127.0.0.1:3100/internal/rbac/actor/read")
     assert.equal(options.headers.authorization, "Bearer fixture")
     assert.equal(options.headers["x-internal-key"], authKey)
     assert.equal(options.headers["x-request-id"], requestId)
@@ -171,7 +221,7 @@ test("Auth client sends the bearer and dedicated key, handles denials and fails 
   })
   const client = createAuthClient("http://127.0.0.1:3100", authKey, 20, logger)
   const authorize = () => client("Bearer fixture", "project:read", requestId)
-  assert.deepEqual(await authorize(), { status: 200, actor: { workspaceId, clerkUserId: "user_test" } })
+  assert.deepEqual(await authorize(), { status: 200, actor: { workspaceId, clerkUserId: "user_test", membershipId } })
   response = () => Response.json({ code: "no_active_org" }, { status: 403 })
   assert.deepEqual(await authorize(), { status: 403, code: "no_active_org" })
   response = () => Response.json({ code: "invalid_token" }, { status: 401 })
@@ -201,11 +251,14 @@ test("Auth client sends the bearer and dedicated key, handles denials and fails 
 
 test("concurrent project requests preserve their IDs through Core and the Auth boundary", async t => {
   const workspaceId = randomUUID()
+  const membershipId = randomUUID()
   const core = capture()
   const auth = capture("auth")
   const authApp = express()
   authApp.use(requestLogging(auth.logger))
-  authApp.post("/internal/authorize", (_req, res) => res.json({ allowed: true, actor: { workspaceId, clerkUserId: "user_fixture" } }))
+  authApp.post("/internal/rbac/actor/read", (_req, res) => res.json({
+    allowed: true, actor: { workspaceId, clerkUserId: "user_fixture", membershipId },
+  }))
   const authOrigin = await listen(t, authApp)
   const projects = createProjectsRouter({ list: async () => [] }, createAuthClient(authOrigin, authKey, undefined, core.logger))
   const origin = await listen(t, createApp(key, undefined, undefined, projects, core.logger))
@@ -219,6 +272,25 @@ test("concurrent project requests preserve their IDs through Core and the Auth b
   for (const id of ids) {
     assert.deepEqual(core.logs.filter(log => log.request_id === id).map(log => log.event), ["http.dependency", "http.request"])
   }
+})
+
+test("project authorization requires a pinned membership and selects the write identity endpoint", async t => {
+  const workspaceId = randomUUID()
+  const membershipId = randomUUID()
+  const { logger } = capture()
+  let member
+  const calls = []
+  t.mock.method(globalThis, "fetch", async url => {
+    calls.push(url.pathname)
+    return Response.json({ allowed: true, actor: { workspaceId, clerkUserId: "user_test", membershipId: member } })
+  })
+  const client = createAuthClient("http://127.0.0.1:3100", authKey, undefined, logger)
+  assert.equal((await client("Bearer fixture", "project:read")).status, 503)
+  member = membershipId
+  assert.deepEqual(await client("Bearer fixture", "project:rename"), {
+    status: 200, actor: { workspaceId, clerkUserId: "user_test", membershipId },
+  })
+  assert.deepEqual(calls, ["/internal/rbac/actor/read", "/internal/rbac/actor/write"])
 })
 
 test("Core accepts a database without GitHub and validates the projects configuration", () => {

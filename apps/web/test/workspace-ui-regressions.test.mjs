@@ -61,6 +61,7 @@ function copy(value) {
 test("project page uses Core's intake alias and copies only that address", async t => {
   const address = "release.workspace.0123456789abcdef@inbox-specai.runs-on.dev"
   const project = { id: "project", name: "Release", createdAt: "2026-12-21", updatedAt: "2026-12-21", emailAddress: address }
+  let owner = true
   function ProjectIntakeEmail() {}
   const { default: ProjectPage } = load("apps/web/app/workspace/[projectId]/page.tsx", {
     "@clerk/nextjs/server": { auth: async () => ({ orgId: "org_fixture" }) },
@@ -70,10 +71,17 @@ test("project page uses Core's intake alias and copies only that address", async
     } },
     "./project-heading": { ProjectHeading: "ProjectHeading" },
     "./project-intake-email": { ProjectIntakeEmail },
+    "./project-change": { ProjectChange: "ProjectChange" },
+    "../rbac-check": { getWorkspaceAccess: async () => ({ permissions: {
+      owner: false, projects: { [project.id]: owner ? ["project:read", "project:email_intake"] : ["project:read"] },
+    } }) },
     "../workspace-shell": {},
   })
   const page = await ProjectPage({ params: Promise.resolve({ projectId: project.id }) })
   assert.equal(nodes(page).find(node => node.type === ProjectIntakeEmail).props.address, address)
+  owner = false
+  const memberPage = await ProjectPage({ params: Promise.resolve({ projectId: project.id }) })
+  assert.ok(!nodes(memberPage).some(node => node.type === ProjectIntakeEmail))
 
   const hooks = mockHooks()
   const controls = load("apps/web/app/workspace/[projectId]/project-intake-email.tsx", { react: hooks.react })
@@ -167,6 +175,7 @@ test("project drawer clears field errors on edit and shows new errors after resu
     react: { ...hooks.react, useActionState: () => [state, () => {}, pending] },
     "next/navigation": { useRouter: () => ({}) },
     "@/components/form-drawer": { FormDrawer: "FormDrawer" },
+    "@/src/stores/workspace-ui-store": { canCreateProject: () => true },
     "./workspace-provider": { useWorkspace: select => select(store) },
     "./project-validation": { projectDescriptionLimit: 280, validateProject: () => ({ descriptionLength: 0 }) },
   }, "\nexport { ProjectForm }")
@@ -205,6 +214,7 @@ test("successful project creation closes before navigating and focuses the match
     react: { ...react, useActionState: () => [{ projectId: "new-id" }, () => {}, false] },
     "next/navigation": { useRouter: () => ({ push: path => calls.push(path) }) },
     "@/components/form-drawer": { FormDrawer: "FormDrawer" },
+    "@/src/stores/workspace-ui-store": { canCreateProject: () => true },
     "./workspace-provider": { useWorkspace: select => select(store) },
     "./project-validation": { projectDescriptionLimit: 280, validateProject: () => ({ descriptionLength: 0 }) },
   }, "\nexport { ProjectForm }")

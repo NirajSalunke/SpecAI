@@ -6,11 +6,12 @@ import { usePathname } from "next/navigation"
 import { FolderIcon, PlusIcon } from "lucide-react"
 import { LinkPending } from "@/app/workspace/link-pending"
 import { useWorkspace } from "@/app/workspace/workspace-provider"
+import { canCreateProject } from "@/src/stores/workspace-ui-store"
 import { SidebarGroup, SidebarGroupAction, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@workspace/ui/components/sidebar"
 
 export function NavProjects() {
   const projects = useWorkspace(state => state.projects)
-  const admin = useWorkspace(state => state.workspace.role === "Admin")
+  const admin = useWorkspace(state => canCreateProject(state.workspace))
   const setDrawer = useWorkspace(state => state.setDrawer)
   const path = usePathname()
   const { isMobile, setOpenMobile } = useSidebar()

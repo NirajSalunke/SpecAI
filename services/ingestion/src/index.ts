@@ -3,6 +3,7 @@ import { connectDatabase, createEmailIngestionRepository } from "@workspace/db"
 import { createApp } from "./app.js"
 import { readEnv } from "./env.js"
 import { createResendCapture } from "./resend.js"
+import { createSenderAuthorizer } from "./sender.js"
 
 const env = readEnv(process.env, { local: process.argv.includes("--local") })
 const logger = createLogger({ service: "ingestion", ...env.logging })
@@ -12,7 +13,8 @@ const resend = env.resend &&
     signingSecret: env.resend.signingSecret,
     capture: createResendCapture(
       createEmailIngestionRepository(connection.db),
-      env.resend
+      env.resend,
+      createSenderAuthorizer(env.resend.authUrl, env.resend.authKey),
     ),
   }
 const server = createApp(logger, resend).listen(env.port, "0.0.0.0", () => {

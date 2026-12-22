@@ -8,6 +8,8 @@ const operations = {
   "projects.list": { method: "GET", route: "/projects" },
   "projects.read": { method: "GET", route: "/projects/:id" },
   "projects.create": { method: "POST", route: "/projects" },
+  "projects.rename": { method: "PATCH", route: "/projects/:id" },
+  "projects.archive": { method: "POST", route: "/projects/:id/archive" },
   "changelog.read": { method: "GET", route: "/changelog" },
 } as const
 

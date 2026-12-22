@@ -19,7 +19,8 @@
     "test:changelog-migration": "pnpm run build && node --test test/changelog-migration.test.mjs",
     "test:changelog-revision": "pnpm run build && node --test test/changelog-revision.test.mjs",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "node --env-file-if-exists=.env dist/migrate.js"
+    "db:migrate": "node --env-file-if-exists=.env dist/migrate.js",
+    "rbac:cutover": "node --env-file-if-exists=.env src/rbac-cutover.mjs"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.1",

@@ -1,5 +1,11 @@
 # Core projects API
 
+Apply the database migrations and deploy Auth before Core and the web app. Core asks Auth for the exact workspace membership on each project request and checks permissions inside the database. Lists only include readable projects, and project email addresses are visible to members with Email intake on that project.
+
+New workspace creators receive Owner when their Clerk membership syncs. If an existing test workspace needs access, supply `DIRECT_DATABASE_URL` and the matching `CLERK_SECRET_KEY` to the database script. Preview with `pnpm --filter @workspace/db rbac:cutover preview <clerk-org-id> <local-review-file>`. Review the proposed grants, then apply with `pnpm --filter @workspace/db rbac:cutover apply <clerk-org-id> <local-review-file> --approve <snapshot-hash>`. Apply checks the Clerk membership list again and refuses changed snapshots or workspaces with assignment history. Keep the review file outside source control.
+
+The web app uses Clerk directly for workspace identity and membership. For SpecAI role management and effective permissions it calls Core at `/workspace-access` with the Clerk session token and the existing Core internal key. Core relays those requests to Auth using its own Auth service credentials.
+
 The projects routes require Core's internal key and a Clerk session bearer token. Core forwards the token to Auth, then uses the workspace ID and Clerk user ID returned by Auth. Project responses contain `id`, `name`, `description`, `createdAt` and `updatedAt`. List responses wrap the array in `projects`. Create and detail responses wrap one object in `project`. A valid create returns 201 and a Location header.
 
 ## Run alongside Auth

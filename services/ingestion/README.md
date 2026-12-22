@@ -1,6 +1,6 @@
 # Ingestion service
 
-`GET /health` returns HTTP 200 and `{"status":"ok"}`. The service starts in health-only mode when `RESEND_WEBHOOK_SECRET` is blank. With the five capture settings configured, `POST /webhooks/resend` accepts signed `email.received` events.
+`GET /health` returns HTTP 200 and `{"status":"ok"}`. The service starts in health-only mode when `RESEND_WEBHOOK_SECRET` is blank. With capture and Auth settings configured, `POST /webhooks/resend` accepts signed `email.received` events.
 
 ## Local check
 
@@ -41,7 +41,9 @@ The service listens on `0.0.0.0` and uses Render's injected `PORT`. After the fi
 
    Start from the transaction-pooler connection string in the dev project's **Connect** dialog. Use `specai_ingestion_login.<project-ref>` as the user, the URL-encoded password, and `sslmode=require`. [Supabase connection strings](https://supabase.com/docs/guides/database/connecting-to-postgres)
 
-The repository claims a delivery before uploads, returning a stable email ID and object prefix. Once the original email and all parts are uploaded, its completion routine saves the metadata and attachment pointers in one transaction.
+Ingestion requires Resend's receiver-generated DMARC pass and asks Auth to match the sender to a verified Clerk email and an active live membership. An unknown or unauthorized sender is acknowledged without any Supabase writes. The database checks the sender's Email intake permission under the workspace lock before claiming the delivery and again before completing it. The completion records the authorizing membership with the captured message. [Resend receiving response](https://resend.com/docs/api-reference/emails/retrieve-received-email)
+
+If access changes during upload, the completion check prevents publishing the email and its attachment records. Objects already uploaded during that attempt can remain in the private bucket under the incomplete delivery's prefix.
 
 For database verification, set `CHANGELOG_TEST_DATABASE_URL` to an empty loopback PostgreSQL database named `specai_changelog_test_<suffix>` with a test administrator who can create roles. Run from the repository root.
 
@@ -75,7 +77,7 @@ Use the migration integration test to verify lifecycle behavior on a disposable 
 
 ## Phase 4 live verification
 
-1. Apply `0007` to the dev database through the same Drizzle migration command used for `0005` and `0006`. Confirm the test project has an active, primary `@inbox-specai.runs-on.dev` address.
+1. Apply `0011_email_intake_rbac` to dev through the same Drizzle migration command used for `0010`. Confirm the test project has an active, primary `@inbox-specai.runs-on.dev` address.
 2. In Resend, create a webhook for `email.received` at `https://ingestion.spec-ai.runs-on.dev/webhooks/resend`. If the custom HTTP hostname is unavailable, use the ingestion service’s Render URL with the same path. Copy the webhook’s signing secret and create a Resend API key with Full Access so the service can read receiving data.
 3. Set the values below in the ingestion service’s Render environment. For local work, put them in the repository root `.env`.
 
@@ -86,8 +88,10 @@ Use the migration integration test to verify lifecycle behavior on a disposable 
    | `INGESTION_SUPABASE_SECRET_KEY` | Server-only Supabase secret key for Storage uploads. |
    | `RESEND_API_KEY` | Resend API key with receiving read access. |
    | `RESEND_WEBHOOK_SECRET` | Signing secret for the webhook created in step 2. |
+   | `AUTH_SERVICE_URL` | Existing Auth service HTTPS origin. For local Auth use `http://127.0.0.1:3100`. |
+   | `AUTH_INTERNAL_API_KEY` | The same server-side value Core uses to call Auth. |
 
-4. Deploy the ingestion service and the web app from the reviewed commit. If hosted Core predates Phase 3, deploy Core so `GET /projects/:id` returns `emailAddress`. Verify `/health`. Open the test project and click **Copy address** under **Project intake email**. Send a small attachment from your mail client with that address as the sole **To** recipient and a unique subject. Check for HTTP 200 on that email's webhook delivery in Resend.
+4. Deploy Auth, then Core, the web app, and ingestion from the reviewed commit in dev. Keep the production webhook off until these checks pass. Verify `/health`. Open the test project and click **Copy address** under **Project intake email**. Send a small attachment from a verified Clerk address whose member has Email intake on that project. Use the alias as the sole **To** recipient and give the message a unique subject. Check for HTTP 200 on that email's webhook delivery in Resend.
 5. Run the query below in the dev SQL editor with that subject. Check the workspace and project IDs, `complete` status, body, attachment name and size. Download both objects from the private `inbound-email` bucket and compare the attachment with the file you sent. Replay the same webhook in Resend and verify the email and attachment still have one row each.
 
 ```sql
@@ -98,5 +102,7 @@ JOIN public.project_email_aliases alias ON alias.id = e.alias_id
 LEFT JOIN public.inbound_email_attachments a ON a.email_id = e.id
 WHERE e.metadata->>'subject' = 'SpecAI Phase 4 unique test subject';
 ```
+
+6. Send separate messages from a non-member, a member with Read only, a member granted Email intake on another project, and a removed member. Verify ingestion logs show `sender_not_allowed` and neither the delivery IDs nor their attachments appear in Supabase. Resend may still list the received messages in its own dashboard.
 
 Capture routes only a single distinct Resend `to` address that matches an active alias on the receiving domain. Unknown, disabled, and ambiguous recipients are acknowledged without saving their contents. The service verifies the raw webhook signature, retrieves the original email and attachment bytes from Resend, and uses deterministic private object paths. It returns a retryable response on upstream failures before completion. Capture currently runs within the webhook request, with a 25-second upstream deadline and a 50 MiB limit per downloaded object.

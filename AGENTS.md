@@ -50,13 +50,6 @@ apps/
 services/
   auth/           Identity / RBAC; Express (TS); Clerk webhook at POST /webhooks/clerk
   core/           Core domain; Express (TS); changelog sync + GitHub webhook at POST /webhooks/github
-  mail/           Mailing / notification; Express (TS)
-  jobs/           Scheduler / cron; Express (TS)
-  connectors/     JIRA / Confluence / GitHub; Express (TS)
-  agents/         Six Python (FastAPI + uv) AI agent services
-                  bot, doc, scenarios, insights, jira, confluence
-libs/
-  agent-common/   Shared package used by all agents (editable local path dependency)
 packages/
   db/             Database package and migrations
 ```

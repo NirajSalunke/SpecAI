@@ -11,12 +11,13 @@ export function createApp(
   changelog?: ChangelogReadService,
   delivery?: ReturnType<typeof createChangelogDeliveryRoutes>,
   projects?: express.Router,
-  logger: Logger = createLogger({ service: "core" })
+  logger: Logger = createLogger({ service: "core" }),
+  workspaceAccess?: express.Router
 ): express.Express {
   const app = express()
   app.disable("x-powered-by")
   app.use(requestLogging(logger, {
-    staticMounts: ["/projects"],
+    staticMounts: ["/projects", "/workspace-access"],
     returnRequestId: path => path === "/projects" || path.startsWith("/projects/"),
   }))
   app.get("/health", (_req, res) => {
@@ -38,6 +39,7 @@ export function createApp(
   if (delivery) app.use(delivery.router)
   app.use("/internal", requireInternalKey)
   if (projects) app.use("/projects", requireInternalKey, projects)
+  if (workspaceAccess) app.use("/workspace-access", requireInternalKey, workspaceAccess)
   if (delivery) {
     app.post("/internal/changelog/sync", delivery.trigger)
     app.get("/internal/changelog/status", delivery.status)

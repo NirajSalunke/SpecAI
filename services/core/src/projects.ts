@@ -1,26 +1,27 @@
 import express from "express"
 import { z } from "zod"
-import type { createProjectsRepository } from "@workspace/db"
+import { ProjectPermissionDenied, type createProjectsRepository } from "@workspace/db"
 import { createLogger, errorFields, resolveRequestId, type Logger, type LogFields } from "@workspace/logger"
 import { requestLogContext } from "@workspace/logger/express"
 
 type Action = "project:read" | "project:create" | "project:rename" | "project:archive"
 type Authorization =
-  | { status: 200; actor: { workspaceId: string; clerkUserId: string } }
+  | { status: 200; actor: { workspaceId: string; clerkUserId: string; membershipId: string } }
   | { status: 401 | 403 | 503; code: string }
 type Authorize = (bearer: string, action: Action, requestId?: string) => Promise<Authorization>
 
 const uuid = z.uuid()
 const actor = z.object({
   allowed: z.literal(true),
-  actor: z.object({ workspaceId: uuid, clerkUserId: z.string().startsWith("user_").min(6) }),
+  actor: z.object({ workspaceId: uuid, clerkUserId: z.string().startsWith("user_").min(6), membershipId: uuid }),
 })
 const unavailable = { status: 503, code: "authorization_unavailable" } as const
 
 export function createAuthClient(origin: string, key: string, timeoutMs = 4500,
   logger: Logger = createLogger({ service: "core" })): Authorize {
-  const url = new URL("/internal/authorize", origin)
   return async (bearer, action, incomingId) => {
+    const path = "/internal/rbac/actor/" + (action === "project:read" ? "read" : "write")
+    const url = new URL(path, origin)
     const requestId = resolveRequestId(incomingId)
     const start = performance.now()
     let signal: AbortSignal | undefined
@@ -61,7 +62,7 @@ export function createAuthClient(origin: string, key: string, timeoutMs = 4500,
     } finally {
       logger.log({ event: "http.dependency", level: resultFields.outcome === "failed" ? "warn" : "info", fields: {
         ...resultFields, request_id: requestId, operation: "auth.authorize", dependency: "auth", method: "POST",
-        route: "/internal/authorize", status, duration_ms: Math.round(performance.now() - start),
+        route: path, status, duration_ms: Math.round(performance.now() - start),
       } })
     }
   }
@@ -104,17 +105,22 @@ export function createProjectsRouter(repository: ReturnType<typeof createProject
     try {
       await run(req, res, decision.actor)
     } catch (error) {
+      if (error instanceof ProjectPermissionDenied) {
+        log?.annotate({ outcome: "denied", reason: "forbidden" })
+        res.status(403).json({ code: "forbidden" })
+        return
+      }
       log?.annotate({ outcome: "failed", reason: "database_operation_failed", dependency: "supabase", ...errorFields(error) })
       res.status(503).json({ code: "projects_unavailable" })
     }
   }
 
-  router.get("/", handle("projects.list", "project:read", async (_req, res, { workspaceId }) => {
-    res.json({ projects: await repository.list(workspaceId) })
+  router.get("/", handle("projects.list", "project:read", async (_req, res, { workspaceId, membershipId }) => {
+    res.json({ projects: await repository.list(workspaceId, membershipId) })
   }))
-  router.get("/:id", handle("projects.read", "project:read", async (req, res, { workspaceId }) => {
+  router.get("/:id", handle("projects.read", "project:read", async (req, res, { workspaceId, membershipId }) => {
     const id = uuid.safeParse(req.params.id)
-    const project = id.success ? await repository.get(workspaceId, id.data) : undefined
+    const project = id.success ? await repository.get(workspaceId, id.data, membershipId) : undefined
     if (!project) {
       requestLogContext(res)?.annotate({ outcome: "not_found", reason: "project_not_found" })
       res.status(404).json({ code: "project_not_found" })
@@ -133,7 +139,8 @@ export function createProjectsRouter(repository: ReturnType<typeof createProject
       })
       return
     }
-    const project = await repository.create(currentActor.workspaceId, currentActor.clerkUserId, result.data, requestLogContext(res)?.requestId)
+    const project = await repository.create(currentActor.workspaceId, currentActor.clerkUserId, result.data,
+      requestLogContext(res)?.requestId, currentActor.membershipId)
     if (!project) {
       requestLogContext(res)?.annotate({ outcome: "denied", reason: "forbidden" })
       res.status(403).json({ code: "forbidden" })
@@ -156,7 +163,7 @@ export function createProjectsRouter(repository: ReturnType<typeof createProject
       return
     }
     const project = await repository.rename(currentActor.workspaceId, id.data, currentActor.clerkUserId,
-      result.data.name, requestLogContext(res)?.requestId)
+      result.data.name, requestLogContext(res)?.requestId, currentActor.membershipId)
     if (!project) {
       requestLogContext(res)?.annotate({ outcome: "not_found", reason: "project_not_found" })
       res.status(404).json({ code: "project_not_found" })
@@ -169,7 +176,7 @@ export function createProjectsRouter(repository: ReturnType<typeof createProject
   router.post("/:id/archive", handle("projects.archive", "project:archive", async (req, res, currentActor) => {
     const id = uuid.safeParse(req.params.id)
     const archived = id.success && await repository.archive(currentActor.workspaceId, id.data,
-      currentActor.clerkUserId, requestLogContext(res)?.requestId)
+      currentActor.clerkUserId, requestLogContext(res)?.requestId, currentActor.membershipId)
     if (!archived) {
       requestLogContext(res)?.annotate({ outcome: "not_found", reason: "project_not_found" })
       res.status(404).json({ code: "project_not_found" })

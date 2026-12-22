@@ -13,6 +13,8 @@ export function createApp(
   syncWorkspace: (change: WorkspaceChange) => Promise<void>,
   authorize: express.RequestHandler,
   logger: Logger = createLogger({ service: "auth" }),
+  rbac?: express.Router,
+  emailSender?: express.RequestHandler,
 ): express.Express {
   const app = express()
   const verifier = new Webhook(signingSecret)
@@ -88,5 +90,7 @@ export function createApp(
     next()
   })
   app.post("/internal/authorize", express.json({ limit: "4kb" }), authorize)
+  if (emailSender) app.post("/internal/email-sender", express.json({ limit: "4kb" }), emailSender)
+  if (rbac) app.use("/internal/rbac", rbac)
   return app
 }

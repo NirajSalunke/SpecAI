@@ -19,23 +19,36 @@ test("signed Resend capture retries uploads and links the exact project and atta
   let claimCount = 0
   let completion
   let failAttachment = true
+  let dmarc = "pass"
+  let allowed = true
+  const membershipId = "99487a02-313a-42b6-bf97-b443ac681e20"
   const capture = createResendCapture({
-    async claim(address, provider, id) {
+    async resolveAlias(address) {
+      return address === recipient ? { workspaceId: "alpha" } : undefined
+    },
+    async claim(address, provider, id, membership) {
       claimCount++
       assert.equal(provider, "resend")
       assert.equal(id, emailId)
+      assert.equal(membership, membershipId)
       if (address !== recipient) return undefined
       return { emailId: "receipt", objectPrefix, status: completion ? "complete" : "processing" }
     },
-    async complete(address, id, metadata, parts) {
+    async complete(address, id, membership, metadata, parts) {
       assert.equal(address, recipient)
       assert.equal(id, "receipt")
+      assert.equal(membership, membershipId)
       assert.deepEqual(stored.get(`${objectPrefix}/original.eml`), original)
       assert.deepEqual(stored.get(`${objectPrefix}/attachments/0`), attachment)
       completion = { metadata, parts }
       return true
     },
   }, { apiKey: "resend-fixture", storageUrl: "https://storage.example", storageKey: "sb_secret_fixture" },
+  async (workspaceId, sender) => {
+    assert.equal(workspaceId, "alpha")
+    assert.equal(sender, "sender@example.org")
+    return allowed ? membershipId : undefined
+  },
   async (input, options) => {
     const url = new URL(input)
     if (url.origin === "https://api.resend.com") {
@@ -46,7 +59,8 @@ test("signed Resend capture retries uploads and links the exact project and atta
       }] })
       assert.equal(url.pathname, `/emails/receiving/${emailId}`)
       return Response.json({ id: emailId, from: "sender@example.org", to: [recipient], subject: "Phase 4",
-        text: "Email body", html: "<p>Email body</p>", headers: { to: otherProject },
+        text: "Email body", html: "<p>Email body</p>", headers: { to: otherProject, "authentication-results": "dmarc=pass" },
+        authentication: dmarc ? { dmarc } : null,
         raw: { download_url: "https://downloads.example/original" }, attachments: [{ id: partId }] })
     }
     if (url.origin === "https://downloads.example") {
@@ -82,7 +96,16 @@ test("signed Resend capture retries uploads and links the exact project and atta
   assert.equal((await deliver([recipient, otherProject])).status, 200)
   assert.equal(claimCount, 0)
   assert.equal((await deliver([otherProject])).status, 200)
+  dmarc = "fail"
+  assert.equal((await deliver([recipient])).status, 200)
+  dmarc = null
+  assert.equal((await deliver([recipient])).status, 200)
+  dmarc = "pass"
+  allowed = false
+  assert.equal((await deliver([recipient])).status, 200)
+  assert.equal(claimCount, 0)
   assert.equal(stored.size, 0)
+  allowed = true
   assert.equal((await deliver([recipient])).status, 503)
   assert.equal(completion, undefined)
   failAttachment = false
