@@ -10,6 +10,7 @@ const operations = {
   "inbox.list": { method: "GET", route: "/projects/:id/emails" },
   "inbox.detail": { method: "GET", route: "/projects/:id/emails/:emailId" },
   "inbox.download": { method: "GET", route: "/projects/:id/emails/:emailId/attachments/:attachmentId/download" },
+  "workspace.search": { method: "GET", route: "/projects/search" },
   "projects.create": { method: "POST", route: "/projects" },
   "projects.rename": { method: "PATCH", route: "/projects/:id" },
   "projects.archive": { method: "POST", route: "/projects/:id/archive" },

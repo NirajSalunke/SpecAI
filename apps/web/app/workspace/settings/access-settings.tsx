@@ -1,7 +1,6 @@
 "use client"
 
 import { useActionState, useEffect, useRef, useState, type ReactNode } from "react"
-import Link from "next/link"
 import { Button } from "@workspace/ui/components/button"
 import { saveAccess } from "./access-actions"
 import type { Assignment, AuditEvent, Member, Permission, Role } from "../rbac-check"
@@ -12,7 +11,7 @@ const button = "rounded-md"
 const checkbox = "size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
 type Project = { id: string; name: string }
 type Person = Member & { label: string }
-export type AccessView = "roles" | "members" | "audit"
+export type AccessView = "roles" | "members" | "assignments" | "audit"
 
 function AccessForm({ workspaceId, children }: { workspaceId: string; children: (pending: boolean) => ReactNode }) {
   const [state, action, pending] = useActionState(saveAccess.bind(null, workspaceId), {})
@@ -115,6 +114,11 @@ function AssignmentFields({ members, roles, projects, assignment, projectId }: {
           <option value="all">All current and future projects</option>
         </select>
       </label>
+      {projectId && (scope === "all" || selected.some(id => id !== projectId)) && (
+        <p className="rounded-evidence bg-wash p-2 text-sm text-muted-ink">
+          {scope === "all" ? "This assignment covers every current and future project." : "This assignment covers other selected projects as well."}
+        </p>
+      )}
       {scope === "selected" && <fieldset className="min-w-0 rounded-evidence border border-border px-3 pb-3">
         <legend className="px-1 text-sm font-medium">Included projects</legend>
         <p className="mb-2 text-sm text-muted-ink">An empty selection gives no project access.</p>
@@ -147,37 +151,27 @@ export function AccessSettings({ workspaceId, catalog, roles, members, assignmen
   const owners = new Set(assignments.filter(grant => grant.role_kind === "owner").map(grant => grant.membership_id))
   const grants = assignments.filter(grant => grant.role_kind !== "owner" &&
     (!projectId || grant.scope_type === "all" || grant.project_ids.includes(projectId)))
-  const project = projects.find(item => item.id === projectId)
   return (
-    <section aria-labelledby="members-roles" className="mt-8 grid gap-4">
-      <div>
-        <h2 id="members-roles" className="scroll-mt-20 text-xl font-semibold tracking-tight">Workspace access</h2>
-        <p className="mt-1 text-sm text-muted-ink">Manage roles, project assignments and workspace Owners.</p>
-      </div>
-      <nav aria-label="Workspace access" className="flex flex-wrap gap-1 border-b border-border pb-2">
-        {(["roles", "members", "audit"] as const).map(tab => (
-          <Link key={tab} href={`/workspace/settings?view=${tab}${projectId ? "&project=" + projectId : ""}#members-roles`}
-            aria-current={view === tab ? "page" : undefined}
-            className="inline-flex min-h-10 items-center rounded-evidence px-3 text-sm font-medium hover:bg-wash focus-visible:outline-2 focus-visible:outline-ring aria-[current=page]:bg-mint aria-[current=page]:text-mint-ink">
-            {tab === "roles" ? "Roles" : tab === "members" ? "Members" : "Audit history"}
-          </Link>
-        ))}
-      </nav>
-      {view === "roles" && <div className="grid items-start gap-4 xl:grid-cols-2">
+    <section aria-label={projectId ? "Project assignments" : "Workspace access"} className="grid max-w-4xl gap-4">
+      {view === "roles" && <div className="grid items-start gap-4">
         <WorkspacePanel>
-          <h3 className="mb-4 font-semibold">Create role</h3>
-          <AccessForm workspaceId={workspaceId}>{() => <>
-            <RoleFields catalog={catalog} />
-            <Button className={button + " justify-self-start"} name="command" value="save-role" type="submit">Create role</Button>
-          </>}</AccessForm>
+          <details>
+            <summary className="cursor-pointer font-semibold">Create role</summary>
+            <div className="mt-4">
+              <AccessForm workspaceId={workspaceId}>{() => <>
+                <RoleFields catalog={catalog} />
+                <Button className={button + " justify-self-start"} name="command" value="save-role" type="submit">Create role</Button>
+              </>}</AccessForm>
+            </div>
+          </details>
         </WorkspacePanel>
         <WorkspacePanel>
-          <h3 className="mb-3 font-semibold">Available roles</h3>
+          <h2 className="mb-3 font-semibold">Available roles</h2>
           {roles.length === 0 && <p className="text-sm text-muted-ink">No roles available.</p>}
           <ul className="divide-y divide-border">
-            {roles.map(role => <li key={role.id} className="py-2">
+            {roles.map(role => <li key={role.id} id={`role-${role.id}`} className="scroll-mt-20 py-2 target:bg-wash">
               {role.kind === "custom" ? <details>
-                <summary className="cursor-pointer text-sm font-medium">{role.name}</summary>
+                <summary className="cursor-pointer wrap-anywhere text-sm font-medium">{role.name}</summary>
                 <div className="pt-3">
                   <AccessForm workspaceId={workspaceId}>{() => <>
                     <RoleFields key={JSON.stringify([role.name, role.permissions])} catalog={catalog} role={role} />
@@ -192,27 +186,14 @@ export function AccessSettings({ workspaceId, catalog, roles, members, assignmen
           </ul>
         </WorkspacePanel>
       </div>}
-      {view === "members" && <>
-      {project && <div className="flex flex-wrap items-center justify-between gap-2 rounded-evidence border border-border bg-wash p-3 text-sm">
-        <span className="wrap-anywhere">Assignments for <strong>{project.name}</strong></span>
-        <Link href="/workspace/settings?view=members#members-roles" className="font-medium underline underline-offset-4">Show all assignments</Link>
-      </div>}
-      <div className="grid items-start gap-4 xl:grid-cols-2">
+      {view === "members" && (
         <WorkspacePanel>
-          <h3 className="mb-3 font-semibold">Assign role</h3>
-          {!members.length || !roles.some(role => role.kind !== "owner")
-            ? <p className="text-sm text-muted-ink">An active member and an assignable role are required.</p>
-            : <AccessForm workspaceId={workspaceId}>{() => <>
-              <AssignmentFields key={projectId ?? "all"} members={members} roles={roles} projects={projects} projectId={projectId} />
-              <Button className={button + " justify-self-start"} name="command" value="save-assignment" type="submit">Assign role</Button>
-            </>}</AccessForm>}
-        </WorkspacePanel>
-        <WorkspacePanel>
-          <h3 className="mb-3 font-semibold">Members</h3>
+          <h2 className="mb-3 font-semibold">Members</h2>
           {members.length === 0 && <p className="text-sm text-muted-ink">No active members.</p>}
           <ul className="divide-y divide-border">
-            {members.map(member => <li key={member.id} className="py-3">
-              <p className="mb-2 text-sm font-medium wrap-anywhere">{member.label}{owners.has(member.id) ? " · Owner" : ""}</p>
+            {members.map(member => <li key={member.id} id={`member-${member.id}`}
+              className="flex scroll-mt-20 flex-wrap items-center justify-between gap-3 py-3 target:bg-wash">
+              <p className="min-w-0 text-sm font-medium wrap-anywhere">{member.label}{owners.has(member.id) ? " · Owner" : ""}</p>
               <AccessForm workspaceId={workspaceId}>{() => <>
                 <input type="hidden" name="memberId" value={member.id} />
                 <Button className={button + " justify-self-start"} variant="outline" type="submit" name="command"
@@ -223,31 +204,53 @@ export function AccessSettings({ workspaceId, catalog, roles, members, assignmen
             </li>)}
           </ul>
         </WorkspacePanel>
-      </div>
-      <WorkspacePanel>
-        <h3 className="mb-3 font-semibold">Project assignments</h3>
-        {grants.length === 0 && <p className="text-sm text-muted-ink">No project assignments.</p>}
-        <ul className="divide-y divide-border">
-          {grants.map(grant => <li key={grant.id} className="py-2">
-            <details>
-              <summary className="cursor-pointer text-sm font-medium">{labels.get(grant.membership_id) ?? grant.membership_id} · {names.get(grant.role_id) ?? "Role"} · {grant.scope_type === "all" ? "All projects" : grant.project_ids.length + " selected"}</summary>
-              <div className="mt-3 max-w-lg">
-                <AccessForm workspaceId={workspaceId}>{() => <>
-                  <AssignmentFields key={JSON.stringify([grant.role_id, grant.scope_type, grant.project_ids])}
-                    members={members} roles={roles} projects={projects} assignment={grant} />
-                  <div className="flex flex-wrap gap-2">
-                    <Button className={button} type="submit" name="command" value="save-assignment">Save assignment</Button>
-                    <Button className={button} type="submit" name="command" value="revoke-assignment" variant="outline" formNoValidate>Revoke assignment</Button>
-                  </div>
-                </>}</AccessForm>
-              </div>
-            </details>
-          </li>)}
-        </ul>
-      </WorkspacePanel>
+      )}
+      {view === "assignments" && <>
+        <WorkspacePanel>
+          <details>
+            <summary className="cursor-pointer font-semibold">Assign role</summary>
+            <div className="mt-4">
+              {!members.length || !roles.some(role => role.kind !== "owner")
+                ? <p className="text-sm text-muted-ink">An active member and an assignable role are required.</p>
+                : <AccessForm workspaceId={workspaceId}>{() => <>
+                  <AssignmentFields key={projectId ?? "all"} members={members} roles={roles} projects={projects} projectId={projectId} />
+                  <Button className={button + " justify-self-start"} name="command" value="save-assignment" type="submit">Assign role</Button>
+                </>}</AccessForm>}
+            </div>
+          </details>
+        </WorkspacePanel>
+        <WorkspacePanel>
+          <h2 className="mb-3 font-semibold">Project assignments</h2>
+          {grants.length === 0 && <p className="text-sm text-muted-ink">No project assignments.</p>}
+          <ul className="divide-y divide-border">
+            {grants.map(grant => <li key={grant.id} className="py-2">
+              <details>
+                <summary className="cursor-pointer wrap-anywhere text-sm font-medium">
+                  {labels.get(grant.membership_id) ?? grant.membership_id} · {names.get(grant.role_id) ?? "Role"}
+                  {" · "}{grant.scope_type === "all" ? "All projects" : `${grant.project_ids.length} selected`}
+                </summary>
+                <div className="mt-3 max-w-lg">
+                  {projectId && (grant.scope_type === "all" || grant.project_ids.some(id => id !== projectId)) && (
+                    <p className="mb-3 rounded-evidence bg-wash p-3 text-sm text-muted-ink">
+                      {grant.scope_type === "all" ? "This assignment applies to all current and future projects." : "This assignment also applies to other selected projects."} Editing or revoking it can affect access outside this project.
+                    </p>
+                  )}
+                  <AccessForm workspaceId={workspaceId}>{() => <>
+                    <AssignmentFields key={JSON.stringify([grant.role_id, grant.scope_type, grant.project_ids])}
+                      members={members} roles={roles} projects={projects} assignment={grant} />
+                    <div className="flex flex-wrap gap-2">
+                      <Button className={button} type="submit" name="command" value="save-assignment">Save assignment</Button>
+                      <Button className={button} type="submit" name="command" value="revoke-assignment" variant="outline" formNoValidate>Revoke assignment</Button>
+                    </div>
+                  </>}</AccessForm>
+                </div>
+              </details>
+            </li>)}
+          </ul>
+        </WorkspacePanel>
       </>}
       {view === "audit" && <WorkspacePanel>
-        <h3 className="mb-3 font-semibold">Access history</h3>
+        <h2 className="mb-3 font-semibold">Access history</h2>
         {audit.length === 0 ? <p className="text-sm text-muted-ink">No access changes yet.</p> : (
           <ul className="divide-y divide-border">
             {audit.map(event => <li key={event.id} className="flex flex-wrap justify-between gap-x-4 py-2 text-sm">

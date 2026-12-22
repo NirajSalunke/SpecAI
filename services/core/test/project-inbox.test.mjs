@@ -26,6 +26,10 @@ test("Core inbox authorizes each request and streams an authorized attachment on
   const scopeMatches = scope => permitted && scope.workspaceId === workspaceId &&
     scope.membershipId === membershipId && scope.projectId === projectId
   const repository = {
+    async search(scope, query) {
+      calls.push(["search", scope, query])
+      return permitted ? [{ kind: "email", id: emailId, label: "Project update", projectId, projectName: "Alpha", detail: null }] : null
+    },
     async list(scope, input) {
       calls.push(["list", scope, input])
       return scopeMatches(scope) ? input.before ? [{ ...row, id: secondEmailId }] : [row, { ...row, id: secondEmailId }] : null
@@ -105,6 +109,20 @@ test("Core inbox authorizes each request and streams an authorized attachment on
   assert.equal(await file.text(), "fixture")
   assert.ok(calls.filter(([operation]) => operation === "authorize").every(call => call[2] === "project:read"))
   assert.deepEqual(calls.filter(([operation]) => operation === "storage"), [["storage", objectPath], ["storage", objectPath]])
+
+  const search = "/projects/search"
+  assert.equal((await request(search + "?q=x")).status, 400)
+  assert.equal((await request(search + "?q=update&workspaceId=" + projectId)).status, 400)
+  assert.equal((await request(search + "?q=update&q=other")).status, 400)
+  assert.equal((await request(search + "?q=update", { Authorization: "Bearer invalid" })).status, 401)
+  assert.equal(calls.filter(([operation]) => operation === "search").length, 0)
+  const found = await request(search + "?q=%20project%20%20update%20")
+  assert.equal(found.status, 200)
+  assert.equal(found.headers.get("cache-control"), "private, no-store")
+  assert.equal((await found.json()).results[0].id, emailId)
+  assert.deepEqual(calls.find(([operation]) => operation === "search"), ["search", { workspaceId, membershipId }, "project update"])
+  permitted = false
+  assert.equal((await request(search + "?q=update")).status, 403)
 })
 
 test("Core inbox Storage credentials are paired and sent only to the authenticated bucket endpoint", async () => {

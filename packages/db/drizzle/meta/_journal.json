@@ -92,6 +92,13 @@
       "when": 1797872427933,
       "tag": "0012_project_email_read",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797872427934,
+      "tag": "0013_workspace_search",
+      "breakpoints": true
     }
   ]
 }

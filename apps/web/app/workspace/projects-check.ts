@@ -4,6 +4,7 @@ import { auth } from "@clerk/nextjs/server"
 import { errorFields } from "@workspace/logger"
 import { headers } from "next/headers"
 import { cache } from "react"
+import type { WorkspaceSearchHit } from "@workspace/db"
 import { startCoreLog, type ProjectOperation } from "@/src/server/core-logging"
 
 export type Project = {
@@ -77,6 +78,31 @@ function isProject(value: unknown): value is Project {
     typeof project.updatedAt === "string" && Number.isFinite(Date.parse(project.updatedAt))
 }
 
+function searchHits(value: unknown): WorkspaceSearchHit[] | null {
+  if (!Array.isArray(value) || value.length > 34) return null
+  const hits: WorkspaceSearchHit[] = []
+  for (const row of value) {
+    if (!row || typeof row.label !== "string" || !row.label.trim() || Array.from(row.label).length > 200) return null
+    const { kind, id, label } = row
+    if (typeof id !== "string") return null
+    if (kind === "project" || kind === "role" || kind === "member") {
+      if (!uuid.test(id)) return null
+      hits.push({ kind, id, label })
+      continue
+    }
+    const { projectId, projectName } = row
+    if (typeof projectId !== "string" || !uuid.test(projectId) ||
+      typeof projectName !== "string" || Array.from(projectName).length > 160) return null
+    if (kind === "email" && uuid.test(id) && nullableText(row.detail) && Array.from(row.detail ?? "").length <= 120) {
+      hits.push({ kind, id, label, projectId, projectName, detail: row.detail })
+    } else if (kind === "attachment" && typeof row.emailId === "string" && uuid.test(row.emailId) &&
+      nonNegativeInteger(row.partIndex) && row.partIndex <= 2147483647 && id === row.emailId + ":" + row.partIndex) {
+      hits.push({ kind, id, label, projectId, projectName, emailId: row.emailId, partIndex: row.partIndex })
+    } else return null
+  }
+  return hits
+}
+
 async function vercelRequestId() {
   if (!process.env.VERCEL) return
   try {
@@ -87,7 +113,7 @@ async function vercelRequestId() {
 }
 
 async function coreRequest(operation: ProjectOperation, path: string, body?: { name: string; description?: string | null },
-  options?: { limit?: number; signal?: AbortSignal }) {
+  options?: { limit?: number; signal?: AbortSignal; organizationId?: string }) {
   const trace = startCoreLog(operation, await vercelRequestId())
   const base = process.env.CORE_BASE_URL
   const key = process.env.CORE_INTERNAL_API_KEY
@@ -112,6 +138,10 @@ async function coreRequest(operation: ProjectOperation, path: string, body?: { n
     const session = await auth()
     if (!session.userId || !session.orgId) {
       trace.finish({ status: 403, outcome: "rejected", reason: session.userId ? "no_active_workspace" : "no_session" })
+      return { status: 403 }
+    }
+    if (options?.organizationId && session.orgId !== options.organizationId) {
+      trace.finish({ status: 403, outcome: "rejected", reason: "workspace_mismatch" })
       return { status: 403 }
     }
     const token = await session.getToken()
@@ -155,19 +185,21 @@ async function coreRequest(operation: ProjectOperation, path: string, body?: { n
     if (payload === undefined) return { status, payload: null }
 
     const list = operation === "projects.list"
+    const results = operation === "workspace.search" && status === 200 ? searchHits(payload?.results) : null
     const valid = status === (operation === "projects.create" ? 201 : 200) && (
-      operation === "inbox.list" ? Array.isArray(payload?.emails) && payload.emails.length <= (options?.limit ?? recentLimit)
+      operation === "workspace.search" ? results !== null
+      : operation === "inbox.list" ? Array.isArray(payload?.emails) && payload.emails.length <= (options?.limit ?? recentLimit)
         && payload.emails.every(isEmailSummary)
         && (payload.nextCursor === null || (typeof payload.nextCursor === "string" && cursorPattern.test(payload.nextCursor)))
       : operation === "inbox.detail" ? isEmail(payload?.email)
       : list ? Array.isArray(payload?.projects) && payload.projects.every(isProject) : isProject(payload?.project))
     if (valid) {
-      trace.finish({ status, outcome: "succeeded", project_id: list || operation.startsWith("inbox.") ? undefined : payload.project.id })
+      trace.finish({ status, outcome: "succeeded", project_id: payload?.project?.id })
     } else {
       trace.finish({ status, outcome: status >= 400 && status < 500 ? "rejected" : "failed",
         reason: response.ok ? "invalid_response" : "upstream_status" })
     }
-    return { status, payload, valid }
+    return { status, payload, valid, results }
   } catch (error) {
     const reason = signal?.aborted || (error instanceof Error && error.name === "TimeoutError")
       ? "timeout"
@@ -175,6 +207,13 @@ async function coreRequest(operation: ProjectOperation, path: string, body?: { n
     trace.finish({ ...errorFields(error), outcome: "failed", reason })
     return { status: 503 }
   }
+}
+
+export async function searchWorkspace(organizationId: string, query: string, signal: AbortSignal) {
+  const { status, results } = await coreRequest("workspace.search", "/projects/search?" + new URLSearchParams({ q: query }),
+    undefined, { signal, organizationId })
+  if (results) return { status: 200, results } as const
+  return { status: status === 400 || status === 401 || status === 403 ? status : 503 } as const
 }
 
 function projectError(status: number) {

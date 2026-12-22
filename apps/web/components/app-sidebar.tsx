@@ -33,7 +33,12 @@ export function AppSidebar({ section, project, projectPage, ...props }: Componen
         overlayClassName: "workspace-sidebar-overlay",
       }}
       {...props}>
-      <SidebarHeader><div className="flex items-center gap-1"><div className="min-w-0 flex-1"><TeamSwitcher /></div><CloseWorkspaceNavigation /></div></SidebarHeader>
+      <SidebarHeader className="min-h-(--workspace-header-height) justify-center py-0">
+        <div className="flex items-center gap-1">
+          <div className="min-w-0 flex-1"><TeamSwitcher /></div>
+          <CloseWorkspaceNavigation />
+        </div>
+      </SidebarHeader>
       <SidebarContent>
         <nav aria-label={project ? "Project navigation" : "Workspace navigation"}
           className="workspace-sidebar-navigation" key={project ? "project" : "workspace"}>

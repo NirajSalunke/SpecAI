@@ -1,4 +1,3 @@
-import Link from "next/link"
 import { notFound } from "next/navigation"
 import { getProject } from "../../projects-check"
 import { getWorkspaceAccess } from "../../rbac-check"
@@ -29,10 +28,6 @@ export default async function ProjectSettingsPage({ params }: { params: Promise<
           <WorkspaceTitle>Project settings</WorkspaceTitle>
           <p className="mt-2 wrap-anywhere text-sm text-muted-ink">{project.name}</p>
         </div>
-        {access.permissions.owner && <Link href={`/workspace/settings?project=${project.id}#members-roles`}
-          className="inline-flex min-h-10 items-center rounded-evidence border border-border px-3 text-sm font-medium hover:bg-wash">
-          Project access
-        </Link>}
       </header>
       <div className="grid max-w-3xl gap-4">
         <ProjectChange key={project.id} workspaceId={access.workspaceId} projectId={project.id} name={project.name} />

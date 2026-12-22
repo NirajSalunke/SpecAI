@@ -50,10 +50,19 @@ test("inbox layout keeps both panes on desktop and one pane at a time on mobile"
   try {
     const page = await browser.newPage({ viewport: { width: 1050, height: 760 } })
     const styles = readFileSync(require.resolve("../app/workspace/workspace.css"), "utf8")
-    await page.setContent(`<style>${styles}</style><main data-workspace class="project-inbox">
+    await page.setContent(`<style>${styles}
+      body { margin: 0 }
+      [data-inbox-list], [data-inbox-reader] { min-inline-size: 0; min-block-size: 0; flex-direction: column }
+      [data-inbox-test-scroll] { overflow-y: auto; flex: 1 }
+      [data-inbox-test-scroll] > div { height: 1500px }
+      </style><main data-workspace class="project-inbox">
       <div class="inbox-panes" data-message-open>
-        <section data-inbox-list>Message list <a data-inbox-jump href="#inbox-reader">Jump to message</a></section>
-        <section data-inbox-reader><a data-inbox-back href="#inbox">Back to inbox</a>Message reader</section>
+        <section data-inbox-list>Message list <a data-inbox-jump href="#inbox-reader">Jump to message</a>
+          <div data-inbox-test-scroll><div>Messages</div></div>
+        </section>
+        <section data-inbox-reader><a data-inbox-back href="#inbox">Back to inbox</a>Message reader
+          <div data-inbox-test-scroll><div>Message</div></div>
+        </section>
       </div>
     </main>`)
     const list = page.locator("[data-inbox-list]")
@@ -65,6 +74,9 @@ test("inbox layout keeps both panes on desktop and one pane at a time on mobile"
     await back.waitFor({ state: "hidden" })
     await jump.waitFor({ state: "visible" })
     assert.ok((await reader.boundingBox()).x > (await list.boundingBox()).x)
+    await list.locator("[data-inbox-test-scroll]").evaluate(node => { node.scrollTop = 250 })
+    assert.equal(await list.locator("[data-inbox-test-scroll]").evaluate(node => node.scrollTop), 250)
+    assert.equal(await reader.locator("[data-inbox-test-scroll]").evaluate(node => node.scrollTop), 0)
     await page.setViewportSize({ width: 390, height: 760 })
     await list.waitFor({ state: "hidden" })
     await back.waitFor({ state: "visible" })
@@ -93,6 +105,7 @@ test("workspace skip link, mobile touch targets, and reduced motion work at narr
       <div data-landing><main data-workspace>
         <a class="workspace-skip-link" href="#workspace-content">Skip to content</a>
         <nav class="workspace-sidebar-navigation">Workspace projects</nav>
+        <div data-workspace-search-dialog data-open><div data-slot="command-item" data-highlighted>Highlighted result</div></div>
         <div id="workspace-content" tabindex="-1">Content</div>
         <div class="project-inbox"><div class="inbox-panes"><section data-inbox-list>Inbox</section></div></div>
       </main></div>
@@ -111,9 +124,13 @@ test("workspace skip link, mobile touch targets, and reduced motion work at narr
     assert.equal(await current.evaluate(link => getComputedStyle(link).backgroundColor), "rgb(186, 233, 216)")
     assert.equal(await drawer.evaluate(panel => getComputedStyle(panel).transitionDuration), "0.18s")
     assert.equal(await navigation.evaluate(nav => getComputedStyle(nav).animationName), "workspace-navigation-in")
+    const search = page.locator("[data-workspace-search-dialog]")
+    assert.equal(await search.evaluate(dialog => getComputedStyle(dialog).animationName), "workspace-search-in")
     await page.emulateMedia({ reducedMotion: "reduce", forcedColors: "active" })
     assert.equal(await drawer.evaluate(panel => getComputedStyle(panel).transitionDuration), "0s")
     assert.equal(await navigation.evaluate(nav => getComputedStyle(nav).animationName), "none")
+    assert.equal(await search.evaluate(dialog => getComputedStyle(dialog).animationName), "none")
+    assert.equal(await search.locator("[data-highlighted]").evaluate(result => getComputedStyle(result).outlineWidth), "2px")
     assert.equal(await current.evaluate(link => getComputedStyle(link).borderInlineStartWidth), "2px")
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320)
   } finally { await browser.close() }

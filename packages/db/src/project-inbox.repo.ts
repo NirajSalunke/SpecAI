@@ -1,7 +1,14 @@
 import { sql } from "drizzle-orm"
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js"
 
-type ProjectInboxScope = { workspaceId: string; membershipId: string; projectId: string }
+type WorkspaceScope = { workspaceId: string; membershipId: string }
+type ProjectInboxScope = WorkspaceScope & { projectId: string }
+type SearchHit = { id: string; label: string }
+type SearchProjectContext = { projectId: string; projectName: string }
+export type WorkspaceSearchHit =
+  | (SearchHit & { kind: "project" | "member" | "role" })
+  | (SearchHit & SearchProjectContext & { kind: "email"; detail: string | null })
+  | (SearchHit & SearchProjectContext & { kind: "attachment"; emailId: string; partIndex: number })
 type Summary = {
   id: string
   receivedAt: string
@@ -21,6 +28,15 @@ type Attachment = { object_path: string; file_name: string | null; byte_size: st
 
 export function createProjectInboxRepository(db: PostgresJsDatabase) {
   return {
+    search(scope: WorkspaceScope, query: string) {
+      return db.transaction(async tx => {
+        await tx.execute(sql`set local statement_timeout = '3000ms'`)
+        await tx.execute(sql`select set_config('app.workspace_id', ${scope.workspaceId}, true)`)
+        const [row] = await tx.execute<{ hits: WorkspaceSearchHit[] | null }>(sql`
+          select rbac.search_workspace(${scope.workspaceId}::uuid, ${scope.membershipId}::uuid, ${query}) as hits`)
+        return row?.hits ?? null
+      })
+    },
     list(scope: ProjectInboxScope, query: { search: string; limit: number; before?: { receivedAt: string; id: string } }) {
       return db.transaction(async tx => {
         await tx.execute(sql`select set_config('app.workspace_id', ${scope.workspaceId}, true)`)

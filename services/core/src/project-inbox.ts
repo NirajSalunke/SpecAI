@@ -14,6 +14,10 @@ export type InboxDependencies = { repository: Inbox; download?: ReturnType<typeo
 
 const uuid = z.uuid().transform(value => value.toLowerCase())
 const cursorSchema = z.object({ receivedAt: z.iso.datetime({ offset: true }), id: uuid })
+const searchQuery = z.strictObject({
+  q: z.string().max(120).transform(value => value.trim().replace(/\s+/gu, " "))
+    .refine(value => value.length >= 2 && !/[\u0000\uD800-\uDFFF]/u.test(value)),
+})
 const listQuery = z.strictObject({
   q: z.string().trim().max(120).refine(value => !/[\u0000\uD800-\uDFFF]/u.test(value)).default(""),
   limit: z.string().regex(/^(?:[1-9]|[1-4]\d|50)$/).transform(Number).optional(),
@@ -56,6 +60,19 @@ function attachmentDisposition(name: string | null) {
 const notFound = (res: Response) => { res.status(404).json({ code: "not_found" }) }
 
 export function registerProjectInbox(router: Router, read: ReadHandler, { repository, download }: InboxDependencies) {
+  router.get("/search", read("workspace.search", async (req, res, { workspaceId, membershipId }) => {
+    const parsed = searchQuery.safeParse(req.query)
+    if (!parsed.success) {
+      res.status(400).json({ code: "invalid_search_query" })
+      return
+    }
+    const results = await repository.search({ workspaceId, membershipId }, parsed.data.q)
+    if (!results) {
+      res.status(403).json({ code: "forbidden" })
+      return
+    }
+    res.json({ results })
+  }))
   router.get("/:projectId/emails", read("inbox.list", async (req, res, actor) => {
     const project = uuid.safeParse(req.params.projectId)
     if (!project.success) return notFound(res)
