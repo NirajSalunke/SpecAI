@@ -3,6 +3,7 @@ import { z } from "zod"
 import { ProjectPermissionDenied, type createProjectsRepository } from "@workspace/db"
 import { createLogger, errorFields, resolveRequestId, type Logger, type LogFields } from "@workspace/logger"
 import { requestLogContext } from "@workspace/logger/express"
+import { registerProjectInbox, type InboxDependencies } from "./project-inbox.js"
 
 type Action = "project:read" | "project:create" | "project:rename" | "project:archive"
 type Authorization =
@@ -78,11 +79,12 @@ const input = renameInput.extend({
     .refine(value => value === null || (validText(value) && [...value].length <= 280)),
 })
 
-export function createProjectsRouter(repository: ReturnType<typeof createProjectsRepository>, authorize: Authorize): express.Router {
+export function createProjectsRouter(repository: ReturnType<typeof createProjectsRepository>,
+  authorize: Authorize, inbox?: InboxDependencies): express.Router {
   const router = express.Router()
-  const handle = (operation: "projects.list" | "projects.read" | "projects.create" | "projects.rename" | "projects.archive", action: Action, run: (
+  const handle = (operation: string, action: Action, run: (
     req: express.Request, res: express.Response, actor: Extract<Authorization, { status: 200 }>["actor"],
-  ) => Promise<void>): express.RequestHandler => async (req, res) => {
+  ) => Promise<void>, unavailableCode = "projects_unavailable"): express.RequestHandler => async (req, res) => {
     const log = requestLogContext(res)
     log?.annotate({ operation })
     res.set("Cache-Control", "private, no-store")
@@ -111,9 +113,12 @@ export function createProjectsRouter(repository: ReturnType<typeof createProject
         return
       }
       log?.annotate({ outcome: "failed", reason: "database_operation_failed", dependency: "supabase", ...errorFields(error) })
-      res.status(503).json({ code: "projects_unavailable" })
+      res.status(503).json({ code: unavailableCode })
     }
   }
+
+  if (inbox) registerProjectInbox(router, (operation, run) =>
+    handle(operation, "project:read", run, "inbox_unavailable"), inbox)
 
   router.get("/", handle("projects.list", "project:read", async (_req, res, { workspaceId, membershipId }) => {
     res.json({ projects: await repository.list(workspaceId, membershipId) })

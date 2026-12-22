@@ -85,6 +85,13 @@
       "when": 1797872427932,
       "tag": "0011_email_intake_rbac",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797872427933,
+      "tag": "0012_project_email_read",
+      "breakpoints": true
     }
   ]
 }

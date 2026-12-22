@@ -151,5 +151,5 @@ export function WorkspaceProjectsHeading({ orgId, failed }: { orgId: string; fai
   useLayoutEffect(() => {
     if (heading.current && sidebarOrgId === orgId) publish({ orgId, failed, heading: heading.current })
   }, [orgId, sidebarOrgId, failed, publish])
-  return <h2 ref={heading} id="workspace-projects" tabIndex={-1} className="text-2xl font-semibold tracking-[-.045em]">Projects</h2>
+  return <h1 ref={heading} id="workspace-projects" tabIndex={-1} className="workspace-title">Projects</h1>
 }

@@ -19,14 +19,14 @@ export function ProjectIntakeEmail({ address }: { address?: string | null }) {
   }
 
   return (
-    <section aria-labelledby={headingId} className="mt-8 rounded-landing-panel border border-border bg-sheet p-6">
+    <section aria-labelledby={headingId} className="workspace-panel">
       <h2 id={headingId} className="font-semibold">Project intake email</h2>
       {address ? (
         <>
-          <p className="mt-1 text-sm text-muted-ink">Send an email and attachments to this address to add them to this project.</p>
-          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p className="mt-1 text-sm text-muted-ink">Send emails and attachments to this address to add them to the project.</p>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-evidence border border-border bg-wash p-2.5">
             <code className="min-w-0 select-all text-sm [overflow-wrap:anywhere]">{address}</code>
-            <Button type="button" variant="outline" onClick={copyAddress}>
+            <Button type="button" variant="outline" onClick={copyAddress} className="min-h-10 shrink-0 rounded-evidence">
               <Copy aria-hidden="true" /> Copy address
             </Button>
           </div>

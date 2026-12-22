@@ -121,6 +121,62 @@ test("Projects still reaches Core when platform request metadata is unavailable"
   assert.equal(logs[0].status, 200)
 })
 
+test("Recent project emails use a bounded private Core request and never log inbox data", async () => {
+  const project = crypto.randomUUID()
+  const email = { id: crypto.randomUUID(), subject: "Private subject", from: ["private@example.test"],
+    receivedAt: "2026-12-21T00:00:00Z", attachmentCount: 2 }
+  let response = Response.json({ emails: [{ ...email, text: "Private body" }], nextCursor: null })
+  const { load, logs } = fixture({ fetch: async (url, options) => {
+    assert.equal(url.pathname, `/projects/${project}/emails`)
+    assert.equal(url.searchParams.get("limit"), "5")
+    assert.equal(options.cache, "no-store")
+    assert.equal(options.headers.Authorization, `Bearer ${testToken}`)
+    return response
+  } })
+  const { getRecentProjectEmails } = load("app/workspace/projects-check.ts")
+  assert.deepEqual(await getRecentProjectEmails(project), { kind: "ok", emails: [email] })
+  response = Response.json({ code: "not_found" }, { status: 404 })
+  assert.deepEqual(await getRecentProjectEmails(project), { kind: "hidden" })
+  response = Response.json({ emails: [{ ...email, receivedAt: "bad" }], nextCursor: null })
+  assert.deepEqual(await getRecentProjectEmails(project), { kind: "error" })
+  assert.ok(logs.every(log => log.route === "/projects/:id/emails"))
+  assert.doesNotMatch(JSON.stringify(logs), /Private|private@example\.test/)
+})
+
+test("inbox search and detail are requested in the selected project, and downloads stream without parsing", async () => {
+  const projectId = crypto.randomUUID()
+  const emailId = crypto.randomUUID()
+  const paths = []
+  const email = { id: emailId, subject: "Subject", from: [], to: [], cc: null, receivedAt: "2026-12-21T00:00:00Z",
+    text: "<script>Plain text</script>", attachments: [{ id: 0, contentType: "text/html", fileName: "x.html", byteSize: 7 }] }
+  let response = Response.json({ emails: [], nextCursor: "b2xkZXI" })
+  const { load, logs } = fixture({ fetch: async (url, options) => {
+    paths.push(url.pathname + url.search)
+    assert.equal(options.cache, "no-store")
+    assert.equal(options.redirect, "error")
+    assert.equal(new Headers(options.headers).get("X-Internal-Key"), coreKey)
+    return response
+  } })
+  const client = load("app/workspace/projects-check.ts")
+  const list = "/projects/" + projectId + "/emails"
+  assert.deepEqual(await client.listProjectEmails(projectId, { q: "one & two", cursor: "bmV4dA" }),
+    { kind: "ok", emails: [], nextCursor: "b2xkZXI" })
+  response = Response.json({ email: { ...email, id: crypto.randomUUID() } })
+  assert.equal((await client.getProjectEmail(projectId, emailId)).kind, "error")
+  response = Response.json({ email })
+  assert.deepEqual(await client.getProjectEmail(projectId, emailId), { kind: "ok", email })
+  response = new Response("fixture", { headers: { "Content-Disposition": 'attachment; filename="x.html"' } })
+  const downloaded = await client.downloadProjectAttachment(projectId, emailId, "0", new AbortController().signal)
+  assert.equal(await downloaded.download.text(), "fixture")
+  assert.deepEqual(paths, [
+    list + "?limit=25&q=one+%26+two&cursor=bmV4dA", list + "/" + emailId, list + "/" + emailId,
+    list + "/" + emailId + "/attachments/0/download",
+  ])
+  assert.equal((await client.downloadProjectAttachment(projectId, emailId, "0/../1", new AbortController().signal)).status, 404)
+  assert.equal(paths.length, 4)
+  assert.doesNotMatch(JSON.stringify(logs), /Plain text|one & two|x\.html/)
+})
+
 test("Changelog logging preserves existing cache inputs and outbound request options", async () => {
   let calls = 0
   const cacheKeys = []

@@ -1,65 +1,53 @@
 "use client"
 
-import { useUser } from "@clerk/nextjs"
-import Link from "next/link"
 import { usePathname } from "next/navigation"
-import type { ReactNode } from "react"
+import type { CSSProperties, ReactNode } from "react"
 import { AppSidebar } from "@/components/app-sidebar"
 import { workspaceRoute } from "@/src/stores/workspace-ui-store"
 import { useWorkspace } from "./workspace-provider"
 import { WorkspaceDrawer } from "./create-workspace"
 import { ProjectDrawer } from "./create-project"
-import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@workspace/ui/components/breadcrumb"
+import { WorkspaceBreadcrumbs } from "./workspace-breadcrumbs"
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@workspace/ui/components/sidebar"
 import { Separator } from "@workspace/ui/components/separator"
-import { Skeleton } from "@workspace/ui/components/skeleton"
 import { TooltipProvider } from "@workspace/ui/components/tooltip"
 import { AuthTheme } from "../auth/auth-theme"
 
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const route = workspaceRoute(usePathname())
-  const id = route.section === "projects" ? route.projectId : undefined
-  const projectName = useWorkspace(state => state.projects.find(project => project.id === id)?.name)
+  const projectPage = route.section === "project" ? route.page : undefined
+  const project = useWorkspace(state => route.section === "project"
+    ? state.projects.find(item => item.id === route.projectId)
+    : undefined)
   const open = useWorkspace(state => state.sidebarOpen)
   const setOpen = useWorkspace(state => state.setSidebarOpen)
   return (
     <TooltipProvider>
-      <SidebarProvider open={open} onOpenChange={setOpen}>
-        <AppSidebar />
+      <SidebarProvider
+        open={open}
+        onOpenChange={setOpen}
+        style={{
+          "--sidebar-width": "var(--workspace-sidebar-width)",
+          "--sidebar-width-icon": "var(--workspace-rail-width)",
+        } as CSSProperties}
+      >
+        <a href="#workspace-content" className="workspace-skip-link">Skip to content</a>
+        <AppSidebar section={route.section} project={project} projectPage={projectPage} />
         <SidebarInset className="min-w-0 bg-paper">
-          <header className="sticky top-0 z-10 flex h-16 shrink-0 items-center gap-3 border-b border-border bg-paper px-4 sm:px-7">
+          <header className="sticky top-0 z-10 flex h-(--workspace-header-height) shrink-0 items-center gap-3 border-b border-border bg-paper px-4 sm:px-7">
             <span data-workspace-progress aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-primary" />
             <SidebarTrigger data-workspace-sidebar-trigger className="size-11 rounded-evidence" />
             <Separator orientation="vertical" className="mr-2 data-vertical:h-4 data-vertical:self-auto" />
-            <Breadcrumb className="min-w-0">
-              <BreadcrumbList className="flex-nowrap text-sm">
-                {id ? (
-                  <>
-                    <BreadcrumbItem><BreadcrumbLink render={<Link href="/workspace" />}>Projects</BreadcrumbLink></BreadcrumbItem>
-                    <BreadcrumbSeparator />
-                    <BreadcrumbItem className="min-w-0"><BreadcrumbPage className="truncate">{projectName ?? "Project"}</BreadcrumbPage></BreadcrumbItem>
-                  </>
-                ) : (
-                  <BreadcrumbItem><BreadcrumbPage>{route.section === "settings" ? "Settings" : route.section === "account" ? "Account" : "Projects"}</BreadcrumbPage></BreadcrumbItem>
-                )}
-              </BreadcrumbList>
-            </Breadcrumb>
+            <WorkspaceBreadcrumbs section={route.section} project={project} projectPage={projectPage} />
             <div className="ml-auto"><AuthTheme /></div>
           </header>
-          {children}
+          <div id="workspace-content" tabIndex={-1} className="min-w-0 scroll-mt-(--workspace-header-height)">{children}</div>
           <ProjectDrawer />
           <WorkspaceDrawer />
         </SidebarInset>
       </SidebarProvider>
     </TooltipProvider>
   )
-}
-
-export function WorkspaceGreeting() {
-  const { isLoaded, user } = useUser()
-  const name = user?.firstName?.trim() || user?.fullName?.trim().split(/\s+/)[0] || user?.username?.trim()
-  return isLoaded ? <h1 className="break-words text-[clamp(2rem,3vw,3rem)] leading-none font-semibold tracking-[-.065em]">{name ? `Hi, ${name}` : "Welcome"}</h1>
-    : <Skeleton className="h-[clamp(2rem,3vw,3rem)] w-52 max-w-full rounded-evidence motion-reduce:animate-none" />
 }
 
 export function RetryProjects() {

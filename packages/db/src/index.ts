@@ -18,6 +18,7 @@ export * from "./changelog-read.repo.js"
 export * from "./changelog-delivery.repo.js"
 export * from "./email-ingestion.schema.js"
 export * from "./email-ingestion.repo.js"
+export * from "./project-inbox.repo.js"
 
 export function connectDatabase(url: string) {
   const client = postgres(url, { prepare: false, max: 4, connect_timeout: 5 })

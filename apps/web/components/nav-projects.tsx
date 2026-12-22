@@ -2,7 +2,6 @@
 
 import { useMemo } from "react"
 import Link from "next/link"
-import { usePathname } from "next/navigation"
 import { FolderIcon, PlusIcon } from "lucide-react"
 import { LinkPending } from "@/app/workspace/link-pending"
 import { useWorkspace } from "@/app/workspace/workspace-provider"
@@ -13,7 +12,6 @@ export function NavProjects() {
   const projects = useWorkspace(state => state.projects)
   const admin = useWorkspace(state => canCreateProject(state.workspace))
   const setDrawer = useWorkspace(state => state.setDrawer)
-  const path = usePathname()
   const { isMobile, setOpenMobile } = useSidebar()
   const recent = useMemo(() => [...projects].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)).slice(0, 5), [projects])
   if (!recent.length) return null
@@ -30,8 +28,8 @@ export function NavProjects() {
           const url = "/workspace/" + item.id
           return (
             <SidebarMenuItem key={item.id}>
-              <SidebarMenuButton isActive={path === url}
-                render={<Link title={item.name} href={url} aria-current={path === url ? "page" : undefined} onNavigate={() => setOpenMobile(false)} />}>
+              <SidebarMenuButton
+                render={<Link title={item.name} href={url} onNavigate={() => setOpenMobile(false)} />}>
                 <FolderIcon aria-hidden="true" /><span className="min-w-0 truncate">{item.name}</span><LinkPending />
               </SidebarMenuButton>
             </SidebarMenuItem>

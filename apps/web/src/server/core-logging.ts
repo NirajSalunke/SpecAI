@@ -7,6 +7,9 @@ const logger = createLogger({ service: "web", ...nodeLogOptions(process.env) })
 const operations = {
   "projects.list": { method: "GET", route: "/projects" },
   "projects.read": { method: "GET", route: "/projects/:id" },
+  "inbox.list": { method: "GET", route: "/projects/:id/emails" },
+  "inbox.detail": { method: "GET", route: "/projects/:id/emails/:emailId" },
+  "inbox.download": { method: "GET", route: "/projects/:id/emails/:emailId/attachments/:attachmentId/download" },
   "projects.create": { method: "POST", route: "/projects" },
   "projects.rename": { method: "PATCH", route: "/projects/:id" },
   "projects.archive": { method: "POST", route: "/projects/:id/archive" },

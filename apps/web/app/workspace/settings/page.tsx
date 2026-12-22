@@ -4,7 +4,8 @@ import { WorkspaceProfile } from "../profile-summary"
 import { workspacePageFrame } from "../workspace-skeletons"
 import { listProjects } from "../projects-check"
 import { getOwnerSettings, getWorkspaceAccess, isUuid } from "../rbac-check"
-import { AccessSettings } from "./access-settings"
+import { AccessSettings, type AccessView } from "./access-settings"
+import { WorkspaceErrorNotice, WorkspaceTitle } from "../workspace-ui"
 
 export const metadata: Metadata = { title: "Settings | SpecAI Workspace", robots: { index: false } }
 
@@ -28,15 +29,21 @@ async function ownerSettings() {
     members: settings.members.map(member => ({ ...member, label: labels.get(member.clerkUserId) ?? member.clerkUserId })) }
 }
 
-export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ project?: string }> }) {
+export default async function SettingsPage({ searchParams }: { searchParams: Promise<{ project?: string; view?: string }> }) {
   const [settings, query] = await Promise.all([ownerSettings(), searchParams])
   const projectId = isUuid(query.project) && settings?.projects.some(project => project.id === query.project) ? query.project : undefined
+  const view: AccessView = query.view === "roles" || query.view === "members" || query.view === "audit"
+    ? query.view : projectId ? "members" : "roles"
   return (
     <div className={workspacePageFrame}>
-      <h1 className="mb-6 text-3xl font-semibold tracking-tight">Settings</h1>
+      <WorkspaceTitle className="mb-6">Workspace settings</WorkspaceTitle>
       <WorkspaceProfile />
-      {settings === null && <p role="alert" className="mt-4 text-sm">Couldn’t load access settings. Refresh to try again.</p>}
-      {settings && <AccessSettings {...settings} projectId={projectId} />}
+      {settings === null && (
+        <div className="mt-4">
+          <WorkspaceErrorNotice title="Couldn’t load access settings" description="Refresh to try again." />
+        </div>
+      )}
+      {settings && <AccessSettings {...settings} projectId={projectId} view={view} />}
     </div>
   )
 }

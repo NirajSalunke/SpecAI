@@ -31,6 +31,8 @@ const envSchema = z.object({
   CORE_INTERNAL_API_KEY: z.string().min(32).regex(/^\S+$/),
   AUTH_SERVICE_URL: optional(authOrigin),
   AUTH_INTERNAL_API_KEY: optional(secret),
+  CORE_INBOX_SUPABASE_URL: optional(destination("/")),
+  CORE_INBOX_SUPABASE_SECRET_KEY: optional(z.string().regex(/^sb_secret_[A-Za-z0-9_-]+$/)),
   DATABASE_URL: z.preprocess((value) => value || undefined, z.url({ protocol: /^postgres(?:ql)?$/ }).optional()),
   GITHUB_REPO_ID: z.preprocess((value) => value || undefined, z.string().regex(/^[1-9]\d{0,15}$/).optional()),
   UPSTASH_REDIS_REST_URL: z.preprocess((value) => value || undefined, z.url({ protocol: /^https$/ }).optional()),
@@ -49,6 +51,12 @@ const envSchema = z.object({
 }).refine((env) => Boolean(env.UPSTASH_REDIS_REST_URL) === Boolean(env.UPSTASH_REDIS_REST_TOKEN),
   { path: ["UPSTASH_REDIS_REST_URL"], message: "Set the Redis URL and token together" })
   .superRefine((env, ctx) => {
+    if (env.CORE_INBOX_SUPABASE_URL || env.CORE_INBOX_SUPABASE_SECRET_KEY) {
+      for (const field of ["CORE_INBOX_SUPABASE_URL", "CORE_INBOX_SUPABASE_SECRET_KEY", "AUTH_SERVICE_URL",
+        "AUTH_INTERNAL_API_KEY", "DATABASE_URL"] as const) {
+        if (!env[field]) ctx.addIssue({ code: "custom", path: [field], message: "Required for inbox downloads" })
+      }
+    }
     if (env.AUTH_SERVICE_URL || env.AUTH_INTERNAL_API_KEY) {
       for (const field of ["AUTH_SERVICE_URL", "AUTH_INTERNAL_API_KEY", "DATABASE_URL"] as const) {
         if (!env[field]) ctx.addIssue({ code: "custom", path: [field], message: "Required for projects" })
