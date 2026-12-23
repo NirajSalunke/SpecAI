@@ -13,10 +13,12 @@ test("RBAC Auth pins mirror membership, refreshes only writes, and requires the 
   let liveChecks = 0
   const calls = []
   const key = "x".repeat(40)
-  const verify = async bearer => bearer === "Bearer valid" ?
+  let memberExists = true
+  const verify = async (bearer, allowSpecaiProjectList) =>
+    bearer === "Bearer valid" || (bearer === "Bearer extension" && allowSpecaiProjectList) ?
     { userId: "user_test", org: { id: "org_fixture", rol: "member" }, pending: false } : null
   const router = createRbacRouter({
-    membership: async () => ({ workspaceId, membershipId, clerkMembershipId: exact }),
+    membership: async () => memberExists ? { workspaceId, membershipId, clerkMembershipId: exact } : null,
     read: async (...args) => { calls.push(args); return { owner: false } },
     mutate: async (...args) => { calls.push(args); return { saved: true } },
   }, verify, async () => {
@@ -29,9 +31,9 @@ test("RBAC Auth pins mirror membership, refreshes only writes, and requires the 
   t.after(() => new Promise(resolve => server.close(resolve)))
   await once(server, "listening")
   const url = "http://127.0.0.1:" + server.address().port + "/internal/rbac"
-  function request(path, method = "GET", body, internalKey = key) {
+  function request(path, method = "GET", body, internalKey = key, bearer = "Bearer valid") {
     return fetch(url + path, { method, body: body && JSON.stringify(body),
-      headers: { authorization: "Bearer valid", "x-internal-key": internalKey, "content-type": "application/json" } })
+      headers: { authorization: bearer, "x-internal-key": internalKey, "content-type": "application/json" } })
   }
   assert.equal((await request("/actor/read", "POST", undefined, "wrong")).status, 401)
   const read = await request("/actor/read", "POST")
@@ -52,4 +54,12 @@ test("RBAC Auth pins mirror membership, refreshes only writes, and requires the 
   assert.deepEqual(calls[1], [workspaceId, membershipId, "create_role", null, null,
     { name: "Developer", permissions: ["project:read"] }])
   assert.equal(liveChecks, 3)
+  const extensionRequest = (path, action) => request(path, "POST", { action }, key, "Bearer extension")
+  assert.equal((await extensionRequest("/actor/read", "project:read")).status, 401)
+  assert.equal((await extensionRequest("/actor/write", "project:list")).status, 401)
+  assert.equal((await extensionRequest("/actor/read", "project:list")).status, 200)
+  memberExists = false
+  const forbidden = await extensionRequest("/actor/read", "project:list")
+  assert.equal(forbidden.status, 403)
+  assert.deepEqual(await forbidden.json(), { code: "forbidden" })
 })

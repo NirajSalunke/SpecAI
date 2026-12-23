@@ -8,6 +8,7 @@ from zipfile import BadZipFile, ZipFile
 
 POPUP = "src/popup/index.html"
 ASSET = re.compile(r"assets/[a-zA-Z0-9_.-]+\.(js|css)")
+IDENTITY = Path(__file__).resolve().parents[1] / "extension-identity.json"
 
 
 def verify(path: Path, commit: str) -> None:
@@ -27,11 +28,14 @@ def verify(path: Path, commit: str) -> None:
             raise ValueError(f"Unexpected files in the ZIP: {', '.join(unexpected)}")
 
         manifest = json.loads(archive.read("manifest.json"))
-        allowed_keys = {"manifest_version", "name", "version", "description", "action"}
+        allowed_keys = {"manifest_version", "name", "version", "description", "action", "key"}
         if set(manifest) - allowed_keys or manifest["manifest_version"] != 3:
             raise ValueError("Expected a permission-free, popup-only Manifest V3 shell")
         if manifest["action"] != {"default_popup": POPUP}:
             raise ValueError("The manifest must open the packaged popup")
+        expected_key = json.loads(IDENTITY.read_text(encoding="utf-8"))["publicKey"]
+        if not expected_key or manifest.get("key") != expected_key:
+            raise ValueError("The manifest must contain the pinned extension public key")
 
         javascript = [archive.read(name).decode() for name in sorted(files) if name.endswith(".js")]
         html = archive.read(POPUP).decode()

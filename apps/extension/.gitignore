@@ -1,3 +1,4 @@
 dist/
 dist-dev/
 .turbo/
+dist-sync-host/

@@ -26,6 +26,18 @@ function token(role, overrides) {
   return parts + "." + sign("RSA-SHA256", Buffer.from(parts), keys.privateKey).toString("base64url")
 }
 
+test("only the configured SpecAI origin is admitted for the project list", async () => {
+  const origin = "chrome-extension://cpkkobiohemijeadfmkpjclnhfaehhob"
+  const other = "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  const verify = sessionVerifier({ ...settings, authorizedParties: [party, origin] })
+  const bearer = value => "Bearer " + token("member", { azp: value })
+  assert.equal((await verify(bearer(origin), true))?.org?.id, "org_test_actor")
+  assert.equal(await verify(bearer(origin)), null)
+  assert.equal(await verify(bearer(other), true), null)
+  assert.equal(await verify("Bearer " + token("member", { azp: undefined }), true), null)
+  assert.equal(await sessionVerifier(settings)(bearer(origin), true), null)
+})
+
 test("authorization through the internal guard and real offline Clerk verifier", async t => {
   const workspaceId = "12345678-abcd-4678-9abc-0123456789ab"
   const mirror = { role: "admin", id: workspaceId }
@@ -125,6 +137,9 @@ test("Auth validates exact authorized parties and the PEM before listening", () 
     CLERK_PUBLISHABLE_KEY: settings.publishableKey, CLERK_JWT_KEY: settings.jwtKey.replaceAll("\n", "\\n"),
     CLERK_AUTHORIZED_PARTIES: party + ",http://localhost:3000" }
   assert.equal(readEnv(env).authorizedParties.length, 2)
+  const extension = "chrome-extension://cpkkobiohemijeadfmkpjclnhfaehhob"
+  assert.deepEqual(readEnv({ ...env, CLERK_AUTHORIZED_PARTIES: party + "," + extension }).authorizedParties,
+    [party, extension])
   assert.deepEqual(readEnv({ ...env, LOG_ENV: "development", LOG_LEVEL: "warn" }).logging, {
     environment: "development", format: "text", level: "warn",
   })
@@ -134,7 +149,8 @@ test("Auth validates exact authorized parties and the PEM before listening", () 
   assert.deepEqual(readEnv({ ...env, CLERK_AUTHORIZED_PARTIES: ` ${party}, ,http://localhost:3000, ` }).authorizedParties,
     [party, "http://localhost:3000"])
   assert.throws(() => readEnv({ ...env, CLERK_AUTHORIZED_PARTIES: party + ",https://*.example.test" }), /CLERK_AUTHORIZED_PARTIES entry 2/)
-  for (const value of ["", "*", "https://*.example.test", party + "/path", "http://public.test"]) {
+  for (const value of ["", "*", "https://*.example.test", party + "/path", "http://public.test",
+    "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "chrome-extension://*", extension + "/"]) {
     assert.throws(() => readEnv({ ...env, CLERK_AUTHORIZED_PARTIES: value }), /CLERK_AUTHORIZED_PARTIES/)
   }
   assert.throws(() => readEnv({ ...env, CLERK_JWT_KEY: "invalid" }), /CLERK_JWT_KEY/)

@@ -3,6 +3,7 @@ import { errorFields } from "@workspace/logger"
 import { requestLogContext } from "@workspace/logger/express"
 import type { RequestHandler } from "express"
 import { normalizeOrgRole, parseMember, parseOrg } from "./clerk-event.js"
+import { specaiExtensionOrigin } from "./env.js"
 
 type ClerkSettings = {
   secretKey: string
@@ -16,7 +17,7 @@ export function sessionVerifier(settings: ClerkSettings) {
     ...settings,
     telemetry: { disabled: true },
   })
-  return async (authorization: string) => {
+  return async (authorization: string, allowSpecaiProjectList = false) => {
     // Only forward the bearer header; cookies and caller-provided host headers have no authority.
     const request = new Request("https://auth.internal/internal/authorize", {
       headers: { authorization },
@@ -34,7 +35,8 @@ export function sessionVerifier(settings: ClerkSettings) {
       !claims.sid ||
       !claims.sub ||
       !claims.azp ||
-      !settings.authorizedParties.includes(claims.azp)
+      !settings.authorizedParties.includes(claims.azp) ||
+      (claims.azp === specaiExtensionOrigin && !allowSpecaiProjectList)
     )
       return null
     const o = claims.o

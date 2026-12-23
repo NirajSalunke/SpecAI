@@ -5,7 +5,7 @@ import { createLogger, errorFields, resolveRequestId, type Logger, type LogField
 import { requestLogContext } from "@workspace/logger/express"
 import { registerProjectInbox, type InboxDependencies } from "./project-inbox.js"
 
-type Action = "project:read" | "project:create" | "project:rename" | "project:archive"
+type Action = "project:list" | "project:read" | "project:create" | "project:rename" | "project:archive"
 type Authorization =
   | { status: 200; actor: { workspaceId: string; clerkUserId: string; membershipId: string } }
   | { status: 401 | 403 | 503; code: string }
@@ -21,7 +21,7 @@ const unavailable = { status: 503, code: "authorization_unavailable" } as const
 export function createAuthClient(origin: string, key: string, timeoutMs = 4500,
   logger: Logger = createLogger({ service: "core" })): Authorize {
   return async (bearer, action, incomingId) => {
-    const path = "/internal/rbac/actor/" + (action === "project:read" ? "read" : "write")
+    const path = "/internal/rbac/actor/" + (action === "project:read" || action === "project:list" ? "read" : "write")
     const url = new URL(path, origin)
     const requestId = resolveRequestId(incomingId)
     const start = performance.now()
@@ -120,7 +120,7 @@ export function createProjectsRouter(repository: ReturnType<typeof createProject
   if (inbox) registerProjectInbox(router, (operation, run) =>
     handle(operation, "project:read", run, "inbox_unavailable"), inbox)
 
-  router.get("/", handle("projects.list", "project:read", async (_req, res, { workspaceId, membershipId }) => {
+  router.get("/", handle("projects.list", "project:list", async (_req, res, { workspaceId, membershipId }) => {
     res.json({ projects: await repository.list(workspaceId, membershipId) })
   }))
   router.get("/:id", handle("projects.read", "project:read", async (req, res, { workspaceId, membershipId }) => {

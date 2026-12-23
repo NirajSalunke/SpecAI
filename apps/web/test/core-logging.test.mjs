@@ -10,7 +10,7 @@ const root = new URL("../", import.meta.url)
 const coreKey = "fixture-" + "k".repeat(32)
 const testToken = "synthetic-session-token"
 
-function fixture({ env = {}, getAuth, fetch, headers, cache } = {}) {
+function fixture({ env = {}, getAuth, authenticateRequest, fetch, headers, cache } = {}) {
   const logs = []
   const modules = new Map()
   const settings = { VERCEL: "1", VERCEL_ENV: "preview", CORE_BASE_URL: "https://core.example.test", CORE_INTERNAL_API_KEY: coreKey, ...env }
@@ -21,7 +21,7 @@ function fixture({ env = {}, getAuth, fetch, headers, cache } = {}) {
     }) },
     "@clerk/nextjs/server": { auth: getAuth ?? (async () => ({
       userId: "user_fixture", orgId: "org_fixture", getToken: async () => testToken,
-    })) },
+    })), clerkClient: async () => ({ authenticateRequest }) },
     "next/headers": { headers: headers ?? (async () => new Headers({ "x-vercel-id": "iad1::test-12345" })) },
     "next/cache": { unstable_cache: cache ?? (() => assert.fail("unexpected cache call")) },
     react: { cache: fn => fn },
@@ -47,6 +47,56 @@ function fixture({ env = {}, getAuth, fetch, headers, cache } = {}) {
   }
   return { load, logs }
 }
+
+test("extension project listing uses only the verified bearer and scopes the response", async () => {
+  const origin = "chrome-extension://cpkkobiohemijeadfmkpjclnhfaehhob"
+  const id = crypto.randomUUID()
+  let orgId = "org_token"
+  let azp = origin
+  let coreStatus = 200
+  let coreCalls = 0
+  const { load } = fixture({
+    getAuth: () => assert.fail("web cookie auth must not be used"),
+    authenticateRequest: async (request, options) => {
+      assert.equal(request.headers.get("cookie"), null)
+      assert.equal(request.headers.get("authorization"), "Bearer fixture")
+      assert.deepEqual(options.authorizedParties, [origin])
+      return { toAuth: () => ({ userId: "user_fixture", orgId, sessionClaims: { azp } }) }
+    },
+    fetch: async (url, options) => {
+      coreCalls++
+      assert.equal(url.pathname, "/projects")
+      assert.equal(url.search, "")
+      assert.equal(options.headers.Authorization, "Bearer fixture")
+      if (coreStatus !== 200) return Response.json({ code: "forbidden" }, { status: coreStatus })
+      return Response.json({ projects: [{ id, name: "Permitted", description: "Hidden",
+        createdAt: "2026-12-21T00:00:00Z", updatedAt: "2026-12-21T00:00:00Z" }] })
+    },
+  })
+  const { GET } = load("app/api/extension/v1/projects/route.ts")
+  const url = "https://web.example.test/api/extension/v1/projects?organizationId=org_ignored"
+  const call = () => GET(new Request(url, { headers: { authorization: "Bearer fixture", cookie: "session=ignored" } }))
+  assert.equal((await GET(new Request(url))).status, 401)
+  azp = "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  assert.equal((await call()).status, 401)
+  azp = origin
+  orgId = "org_token"
+  const success = await call()
+  assert.equal(success.headers.get("Cache-Control"), "private, no-store")
+  assert.deepEqual(await success.json(), { organizationId: "org_token", projects: [{ id, name: "Permitted" }] })
+  orgId = null
+  assert.deepEqual(await (await call()).json(), { code: "no_active_org" })
+  assert.equal(coreCalls, 1)
+  orgId = "org_nonmember"
+  coreStatus = 403
+  const denied = await call()
+  assert.equal(denied.status, 403)
+  assert.deepEqual(await denied.json(), { code: "forbidden" })
+  coreStatus = 503
+  const unavailable = await call()
+  assert.equal(unavailable.status, 503)
+  assert.deepEqual(await unavailable.json(), { code: "unavailable" })
+})
 
 test("Projects forwards one request ID and logs only safe metadata", async () => {
   const project = { id: crypto.randomUUID(), name: "Private project title", description: null,
