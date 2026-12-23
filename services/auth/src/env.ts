@@ -1,6 +1,8 @@
 import { createPublicKey } from "node:crypto"
 import { nodeLogOptions } from "@workspace/logger"
 
+export const specaiExtensionOrigin = "chrome-extension://cpkkobiohemijeadfmkpjclnhfaehhob"
+
 export function readEnv(env: NodeJS.ProcessEnv) {
   const url =
     env.DATABASE_URL && URL.canParse(env.DATABASE_URL)
@@ -47,6 +49,7 @@ export function readEnv(env: NodeJS.ProcessEnv) {
     throw new Error("CLERK_AUTHORIZED_PARTIES is required and must contain at least one exact web origin")
   }
   for (const [index, value] of authorizedParties.entries()) {
+    if (value === specaiExtensionOrigin) continue
     const origin = URL.canParse(value) ? new URL(value) : null
     if (
       !origin ||
@@ -59,7 +62,7 @@ export function readEnv(env: NodeJS.ProcessEnv) {
       )
     ) {
       throw new Error(
-        `CLERK_AUTHORIZED_PARTIES entry ${index + 1} must be an exact web origin without wildcards`
+        `CLERK_AUTHORIZED_PARTIES entry ${index + 1} must be an exact web origin without wildcards or the SpecAI extension origin`
       )
     }
   }

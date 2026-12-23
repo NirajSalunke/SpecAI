@@ -126,7 +126,7 @@ test("projects forward actions, validate input and enforce the authorized worksp
   assert.deepEqual(rows[0], { workspaceId, actor: "user_test", project })
 
   assert.deepEqual(await (await request("", "member")).json(), { projects: [project] })
-  assert.deepEqual(calls.at(-1), ["Bearer member", "project:read"])
+  assert.deepEqual(calls.at(-1), ["Bearer member", "project:list"])
   assert.deepEqual(await (await request("/" + project.id)).json(), { project })
   assert.deepEqual(await (await request("", "other")).json(), { projects: [] })
   assert.equal((await request("/" + project.id, "other")).status, 404)

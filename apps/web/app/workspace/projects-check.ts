@@ -113,7 +113,8 @@ async function vercelRequestId() {
 }
 
 async function coreRequest(operation: ProjectOperation, path: string, body?: { name: string; description?: string | null },
-  options?: { limit?: number; signal?: AbortSignal; organizationId?: string }) {
+  options?: { limit?: number; signal?: AbortSignal; organizationId?: string;
+    verifiedSession?: { userId: string; orgId: string; getToken: () => Promise<string> } }) {
   const trace = startCoreLog(operation, await vercelRequestId())
   const base = process.env.CORE_BASE_URL
   const key = process.env.CORE_INTERNAL_API_KEY
@@ -135,7 +136,7 @@ async function coreRequest(operation: ProjectOperation, path: string, body?: { n
 
   let signal: AbortSignal | undefined
   try {
-    const session = await auth()
+    const session = options?.verifiedSession ?? await auth()
     if (!session.userId || !session.orgId) {
       trace.finish({ status: 403, outcome: "rejected", reason: session.userId ? "no_active_workspace" : "no_session" })
       return { status: 403 }
@@ -229,6 +230,21 @@ export const listProjects = cache(async () => {
   }
   return { kind: "error", message: projectError(status) } as const
 })
+
+export async function listExtensionProjects(userId: string, organizationId: string, token: string, signal: AbortSignal) {
+  const { status, payload, valid } = await coreRequest("projects.list", "/projects", undefined, {
+    signal,
+    verifiedSession: { userId, orgId: organizationId, getToken: async () => token },
+  })
+  if (valid) {
+    return { status: 200, projects: (payload.projects as Project[]).map(({ id, name }) => ({ id, name })) } as const
+  }
+  if (status === 401) return { status, code: "invalid_token" } as const
+  if (status === 403) {
+    return { status, code: payload?.code === "no_active_org" ? "no_active_org" : "forbidden" } as const
+  }
+  return { status: 503, code: "unavailable" } as const
+}
 
 export async function getProject(id: string) {
   if (!uuid.test(id)) {

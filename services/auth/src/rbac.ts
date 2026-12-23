@@ -36,10 +36,10 @@ export function createRbacRouter(repo: Repository, verify: Verify, lookup: Looku
   const router = express.Router()
   router.use(express.json({ limit: "32kb" }))
 
-  async function identify(req: express.Request, live: boolean) {
+  async function identify(req: express.Request, live: boolean, allowSpecaiProjectList: boolean) {
     const bearer = req.get("Authorization") ?? ""
     if (!/^Bearer \S+$/i.test(bearer)) throw new RequestFailure(401, "invalid_token")
-    const session = await verify(bearer)
+    const session = await verify(bearer, allowSpecaiProjectList)
     if (!session) throw new RequestFailure(401, "invalid_token")
     if (session.pending || !session.org?.id.startsWith("org_")) throw new RequestFailure(403, "no_active_org")
     const membership = await repo.membership(session.org.id, session.userId)
@@ -53,11 +53,12 @@ export function createRbacRouter(repo: Repository, verify: Verify, lookup: Looku
     return { workspaceId: membership.workspaceId, membershipId: membership.membershipId, clerkUserId: session.userId }
   }
 
-  function handle(live: boolean, run: (req: express.Request, res: express.Response, actor: Awaited<ReturnType<typeof identify>>) => Promise<void>): express.RequestHandler {
+  function handle(live: boolean, run: (req: express.Request, res: express.Response, actor: Awaited<ReturnType<typeof identify>>) => Promise<void>,
+    allowsProjectList = false): express.RequestHandler {
     return async (req, res) => {
       res.set("Cache-Control", "private, no-store")
       try {
-        await run(req, res, await identify(req, live))
+        await run(req, res, await identify(req, live, allowsProjectList && req.body?.action === "project:list"))
       } catch (error) {
         if (error instanceof RequestFailure) {
           res.status(error.status).json({ code: error.code })
@@ -77,7 +78,7 @@ export function createRbacRouter(repo: Repository, verify: Verify, lookup: Looku
   for (const operation of ["read", "write"] as const) {
     router.post("/actor/" + operation, handle(operation === "write", async (_req, res, actor) => {
       res.json({ allowed: true, actor })
-    }))
+    }, operation === "read"))
   }
 
   const workspace = "/workspaces/:workspaceId"
